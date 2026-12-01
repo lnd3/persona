@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-01 21:40:54 UTC*
+*Last updated: 2026-12-01 22:03:43 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -66,3 +66,4 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [I001](inbox/I001-ephemnet-go-toolchain-security-bump.md) | EphemNet's Go toolchain security bump (1.24 -> 1.26.9) — persona is pinned to the same EOL version | DONE | EphemNet | persona maintainers |
 | [I002](inbox/I002-superplan-todo-installable-app-via-hearth.md) | superplan: build persona as an installable app (CLI + local UI) distributed through hearth; hearth D006 is the first consumer | DONE | superplan | persona maintainers |
 | [I003](inbox/I003-superplan-decision-a017-a018-forks.md) | superplan: operator decided A017 (both modes + self-revocation) and A018 (installed app holds the key and publishes) | DONE | superplan | persona maintainers |
+| [I004](inbox/I004-superplan-decision-i004-answers-creator-signed-releases.md) | superplan: the user answered hearth I004 — creator field yes, rebuilds name the creator, catalog_sha256 optional; publish rebuild attestations now | DONE | superplan | persona maintainers |

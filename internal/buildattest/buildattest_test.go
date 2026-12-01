@@ -52,6 +52,13 @@ func TestRejectsBadValues(t *testing.T) {
 		{App: "a", Tag: "v1", CatalogSHA256: h},
 		{App: "a", Tag: "v1", CatalogSHA256: h, Artifacts: map[string]string{"x": "short"}},
 	}
+	// catalog_sha256 is optional (hearth D006): absent is fine, and the
+	// encoding then leaves it out.
+	ok := Value{App: "a", Tag: "v1", Artifacts: map[string]string{"x": h}}
+	cv, err := ok.Canonical()
+	if err != nil || strings.Contains(cv, "catalog_sha256") {
+		t.Fatalf("no catalog: %q %v", cv, err)
+	}
 	for i, v := range bad {
 		if _, err := v.Canonical(); err == nil {
 			t.Errorf("case %d accepted", i)

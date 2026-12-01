@@ -5,7 +5,8 @@
 // claim — there is no global "reproduced" flag.
 //
 //	attester    = the rebuilder
-//	subject (p) = the publisher key whose catalog was reproduced
+//	subject (p) = the release's creator, or the catalog operator's key
+//	              when the release names no creator (hearth D006 §5)
 //	claim_type  = ClaimType (hearth's namespace; hearth owns the name)
 //	claim_value = canonical JSON of Value
 package buildattest
@@ -22,15 +23,14 @@ import (
 	"github.com/lnd3/persona/internal/identity"
 )
 
-// ClaimType is proposed to hearth in superplan/plan/inbox/I009; if
-// hearth picks a different name, this constant is the one place to change.
+// ClaimType is hearth's name (D006), settled by the user 2026-12-01.
 const ClaimType = "org.cinderapps.hearth.software.build_reproduced"
 
 // Value is what was reproduced. Artifacts maps file name to SHA-256.
 type Value struct {
 	App           string            `json:"app"`
 	Tag           string            `json:"tag"`
-	CatalogSHA256 string            `json:"catalog_sha256"`
+	CatalogSHA256 string            `json:"catalog_sha256,omitempty"` // optional (hearth D006): the artifact hashes carry the proof
 	Artifacts     map[string]string `json:"artifacts"`
 }
 
@@ -38,8 +38,8 @@ func (v Value) validate() error {
 	if v.App == "" || v.Tag == "" {
 		return errors.New("buildattest: app and tag are required")
 	}
-	if !isSHA256(v.CatalogSHA256) {
-		return errors.New("buildattest: catalog_sha256 must be 64 hex characters")
+	if v.CatalogSHA256 != "" && !isSHA256(v.CatalogSHA256) {
+		return errors.New("buildattest: catalog_sha256, if given, must be 64 lowercase hex characters")
 	}
 	if len(v.Artifacts) == 0 {
 		return errors.New("buildattest: at least one artifact hash is required")
@@ -68,13 +68,13 @@ func (v Value) Canonical() (string, error) {
 }
 
 // New builds and signs the claim.
-func New(rebuilder identity.Persona, publisherPubKey string, v Value) (*nostr.Event, error) {
+func New(rebuilder identity.Persona, subjectPubKey string, v Value) (*nostr.Event, error) {
 	cv, err := v.Canonical()
 	if err != nil {
 		return nil, err
 	}
-	summary := fmt.Sprintf("Reproduced build: %s %s (%d artifacts) matches the publisher's catalog.", v.App, v.Tag, len(v.Artifacts))
-	return attestation.New(rebuilder, publisherPubKey, ClaimType, cv, summary)
+	summary := fmt.Sprintf("Reproduced build: rebuilt %s %s from source; these %d artifact hashes are what I got.", v.App, v.Tag, len(v.Artifacts))
+	return attestation.New(rebuilder, subjectPubKey, ClaimType, cv, summary)
 }
 
 // Parse verifies evt and, if it's a reproduced-build claim, returns

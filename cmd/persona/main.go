@@ -7,12 +7,15 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -40,9 +43,12 @@ Usage:
   persona verify [FILE|-]            check a signed event's id and signature
   persona verify --author NPUB [--kind N] [--tag k=v] [--limit N]
                                      fetch events from relays and print those that verify
-  persona attest build --publisher NPUB --app APP --tag TAG
-         --catalog-sha256 HEX --artifact NAME=HEX [--artifact ...] [--publish]
-                                     attest that you reproduced a published build
+  persona attest build --creator NPUB --app APP --tag TAG (--dir DIR | --artifact NAME=HEX ...)
+         [--catalog-sha256 HEX] [--publish]
+                                     attest that you rebuilt a release from source and got
+                                     these hashes (--dir hashes every file in your rebuild
+                                     folder except release.json); --publisher NPUB instead
+                                     of --creator when the release names no creator
 
 Common flags (after the subcommand):
   --keystore PATH         keystore file (default: $PERSONA_KEYSTORE or <config dir>/persona/keystore.age)
@@ -513,10 +519,12 @@ func parsePublic(s string) (string, error) {
 func (a *app) cmdAttestBuild(args []string) error {
 	var c common
 	fs := a.flags("attest build", &c)
-	publisher := fs.String("publisher", "", "npub (or hex) of the publisher whose catalog you reproduced")
+	creator := fs.String("creator", "", "npub (or hex) of the release's creator: the claim's subject")
+	publisher := fs.String("publisher", "", "the catalog operator's npub, used as subject when the release names no creator")
+	dir := fs.String("dir", "", "your rebuild's output folder: hash every file in it except release.json")
 	appName := fs.String("app", "", "app name")
 	tag := fs.String("tag", "", "release tag")
-	catalog := fs.String("catalog-sha256", "", "SHA-256 of the signed catalog entry")
+	catalog := fs.String("catalog-sha256", "", "optional SHA-256 of the signed catalog entry")
 	pub := fs.Bool("publish", false, "publish the claim to relays as well as printing it")
 	timeout := fs.Duration("timeout", 15*time.Second, "overall publish timeout")
 	var artifacts multi
@@ -527,9 +535,18 @@ func (a *app) cmdAttestBuild(args []string) error {
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
-	pk, err := parsePublic(*publisher)
+	subjectFlag, subject := "--creator", *creator
+	switch {
+	case *creator != "" && *publisher != "":
+		return errors.New("give --creator or --publisher, not both (the subject is the creator when the release has one)")
+	case *publisher != "":
+		subjectFlag, subject = "--publisher", *publisher
+	case *creator == "":
+		return errors.New("--creator NPUB is required (or --publisher NPUB when the release names no creator)")
+	}
+	pk, err := parsePublic(subject)
 	if err != nil {
-		return fmt.Errorf("--publisher: %w", err)
+		return fmt.Errorf("%s: %w", subjectFlag, err)
 	}
 	v := buildattest.Value{App: *appName, Tag: *tag, CatalogSHA256: strings.ToLower(*catalog), Artifacts: map[string]string{}}
 	for _, kv := range artifacts {
@@ -541,6 +558,18 @@ func (a *app) cmdAttestBuild(args []string) error {
 			return fmt.Errorf("--artifact %q given twice", name)
 		}
 		v.Artifacts[name] = strings.ToLower(h)
+	}
+	if *dir != "" {
+		hashed, err := hashDir(*dir)
+		if err != nil {
+			return err
+		}
+		for name, h := range hashed {
+			if _, dup := v.Artifacts[name]; dup {
+				return fmt.Errorf("%s is given by --artifact and found in --dir", name)
+			}
+			v.Artifacts[name] = h
+		}
 	}
 	if _, err := v.Canonical(); err != nil { // fail before asking for a passphrase
 		return err
@@ -595,4 +624,34 @@ func parse(fs *flag.FlagSet, args []string) error {
 		}
 	}
 	return fs.Parse(append(append(flags, "--"), pos...))
+}
+
+// hashDir is `attest build --dir`: SHA-256 of every regular file in dir
+// (not recursive), except release.json, which hearth signs separately.
+func hashDir(dir string) (map[string]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("--dir: %w", err)
+	}
+	out := map[string]string{}
+	for _, e := range entries {
+		if !e.Type().IsRegular() || e.Name() == "release.json" {
+			continue
+		}
+		f, err := os.Open(filepath.Join(dir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		h := sha256.New()
+		_, err = io.Copy(h, f)
+		f.Close()
+		if err != nil {
+			return nil, err
+		}
+		out[e.Name()] = hex.EncodeToString(h.Sum(nil))
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("--dir %s: no files to hash", dir)
+	}
+	return out, nil
 }

@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -147,6 +149,36 @@ func TestAttestBuild(t *testing.T) {
 	if _, _, err := h.run("", "attest", "build", "--publisher", npub, "--app", "x", "--tag", "v1",
 		"--catalog-sha256", "nope", "--artifact", "a="+hash); err == nil || strings.Contains(err.Error(), "passphrase") {
 		t.Fatalf("got %v", err)
+	}
+
+	// --creator with --dir: the usual case (hearth D006 §5). Every file
+	// but release.json is hashed; no catalog hash needed.
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "app-linux-amd64.tar.gz"), []byte("archive"), 0o600)
+	os.WriteFile(filepath.Join(dir, "release.json"), []byte("{}"), 0o600)
+	out, _, err = h.run("test passphrase\n", "attest", "build", "--creator", npub,
+		"--app", "app", "--tag", "v1", "--dir", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evt = nostr.Event{}
+	_ = json.Unmarshal([]byte(out), &evt)
+	c, v, err = buildattest.Parse(&evt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("archive"))
+	if c.SubjectKey != pub.PublicKey || len(v.Artifacts) != 1 || v.Artifacts["app-linux-amd64.tar.gz"] != hex.EncodeToString(sum[:]) || v.CatalogSHA256 != "" {
+		t.Fatalf("--dir claim wrong: %+v", v)
+	}
+	// Both subjects, or neither, is refused before the passphrase.
+	for _, args := range [][]string{
+		{"--creator", npub, "--publisher", npub, "--app", "a", "--tag", "v1", "--dir", dir},
+		{"--app", "a", "--tag", "v1", "--dir", dir},
+	} {
+		if _, _, err := h.run("", append([]string{"attest", "build"}, args...)...); err == nil || strings.Contains(err.Error(), "passphrase") {
+			t.Fatalf("%v: got %v", args, err)
+		}
 	}
 }
 

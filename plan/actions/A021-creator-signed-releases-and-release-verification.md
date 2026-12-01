@@ -132,8 +132,8 @@ This also works for a download that never goes through hearth.
       the creator npub in `release.json` and on `solemn.network`
 - [ ] Document the honest limit on `solemn.network` next to the
       feature
-- [ ] Reply from hearth on I004 (creator field, rebuild subject,
-      install display)
+- [x] Reply from hearth on I004 (creator field, rebuild subject,
+      install display): answered, see [[I004]]
 
 ## Log
 
@@ -162,3 +162,8 @@ not checked, only its hashes read. Attestations wait on hearth's I004
 answer (subject key, what `catalog_sha256` hashes) and D006 adopting
 the renamed claim. The user notes an own attestation still has value: it
 publicly names the builder and a Nostr contact.
+
+2026-12-01 — hearth I004 answered by the user (persona [[I004]]): creator
+field yes, rebuilds name the creator, `catalog_sha256` optional. `attest
+build` gained `--creator` and `--dir`; `catalog_sha256` optional in
+`internal/buildattest`.

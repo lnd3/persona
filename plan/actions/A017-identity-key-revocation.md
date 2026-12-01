@@ -120,9 +120,9 @@ old key still working.
 - [x] App commands: `migrate`, `revoke`, `successor accept`,
       `guardian revoke`, `resolve`, `watch`, `ots stamp|upgrade`
 - [x] `watch` alerts on claims you didn't make, across archived keys
-- [ ] Finish the real OTS loop: `ots upgrade` the test migration's
+- [x] Finish the real OTS loop: `ots upgrade` the test migration's
       stamps once confirmed (hours), confirm the published NIP-03
-      proof verifies and `resolve` shows a proven height
+      proof verifies and `resolve` shows a proven height (block 978339)
 - [x] Persistent alerting (tray/notifications) — built with A019
       stage 3: the running app checks hourly (`internal/watch`) and
       notifies once per new set of claims
@@ -198,3 +198,13 @@ app's timer. The timer needs only public keys: the keystore's
 directory now holds `watch.json` (current key + every archived
 generation), refreshed on every unlock. A stale list errs toward
 alerting. Checked live against the real thief scenario on nos.lol.
+
+2026-12-01 (evening) — **The real OTS loop works end to end.** About
+an hour after stamping, `persona ots upgrade` found both of the test
+migration's stamps complete. It published them as NIP-03 proofs to
+nos.lol (primal timed out again). A fresh `persona resolve` of the old
+npub then verified the proofs against mempool.space's mainnet headers:
+the owner's successor is proven at block 978339, with 2010 blocks of
+window left at tip 978345. The thief's rival has no proof and is inside
+the open window, so the result is **contested**. That's D002's
+fail-closed rule, on real data.

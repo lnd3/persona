@@ -9,7 +9,7 @@
 
 [[A019]] stages 1–3 built: CLI, reproducible hearth build, and the local
 UI with tray, icon and `desktop` block. [[A017]] was designed ([[D002]],
-approved) and built, including the app's hourly revocation watch with
+approved) and built, the real OTS loop proven on mainnet, including the app's hourly revocation watch with
 notifications. superplan was told via its inbox I009/I011, which are
 uncommitted there.
 
@@ -17,13 +17,10 @@ uncommitted there.
 
 ## Next
 
-1. **[[A017]] loose end:** run `persona ots upgrade` on the scratch test
-   migration once Bitcoin confirms. Check that the NIP-03 proof verifies
-   and `resolve` shows a proven height.
-2. **[[A019]]:** see the tray and a notification on a real desktop. The
+1. **[[A019]]:** see the tray and a notification on a real desktop. The
    user tags `v0.1.0`, runs `build/build.sh`, then
    `hearth catalog publish`.
-3. **[[A020]]** extension ↔ app bridge, then **[[A018]]**'s share flows
+2. **[[A020]]** extension ↔ app bridge, then **[[A018]]**'s share flows
    inside the app.
 
 ---

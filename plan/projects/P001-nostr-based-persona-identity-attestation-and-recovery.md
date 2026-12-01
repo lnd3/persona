@@ -56,8 +56,8 @@ could build on it later. So:
   stays "persona," unchanged. Its own landing page (`site/index.html`,
   2026-09-30) is intended to live at `persona.solemn.network` —
   subdomain of the protocol, not the top-level domain itself — mirroring
-  the `persona.cinderapps.org` subdomain pattern already in use for
-  hosting.
+  the subdomain pattern `cinderapps.org` uses (in practice the page is
+  served at `solemn.network` itself; see the 2026-12-01 note below).
 - If a second, genuinely different product later wants to build on the
   same attestation primitive (not assumed, not currently planned), it
   would get its own subdomain of `solemn.network` alongside `persona`,
@@ -66,7 +66,12 @@ could build on it later. So:
 - `persona.mera.network` and `sovranpersona.com` remain owned but are
   no longer the lead candidates for this repo's own domain.
 
-Hosting already available (2026-09-27), separate from the above:
+**Superseded 2026-12-01:** `persona.cinderapps.org` is not a supported
+name and was never the user's instruction; the product is presented on
+`solemn.network` only (deployed to bh2 with `deploy/deploy.sh`). The
+paragraph below is kept as the original 2026-09-27 record.
+
+Hosting thought available (2026-09-27), separate from the above:
 `persona.cinderapps.org` (live) and `dev4637.persona.cinderapps.org`
 (dev) — subdomains of `cinder`'s existing `cinderapps.org` multi-
 product deployment (see `cinder`'s `deploy/README.md`; `cinderapps`
@@ -956,3 +961,8 @@ rather than any technical claim. Worth checking `wisp` analytics
 after this for any real traffic signal, same as A010's own pattern —
 not done automatically, since there's no fixed time this needs
 checking by.
+
+2026-12-01 — Corrected: `persona.cinderapps.org` is not supported (the
+user never instructed using it; the 2026-09-27 entry recorded it as
+hosting on an assumption). Its DNS points at bh3 and nothing answers.
+persona is presented on `solemn.network` only.

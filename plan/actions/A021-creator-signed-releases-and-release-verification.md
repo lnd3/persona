@@ -44,26 +44,30 @@ from whoever runs the catalog:
 
 This also works for a download that never goes through hearth.
 
-## Decisions made here (proposed; the user settles names)
+## Decisions made here
 
 - **No new event kind.** A release signature is a kind 3300
   attestation, like `build_reproduced` and `key_revoke`:
   - attester = the creator;
   - subject `p` = the creator's own key (a self-claim, as `key_revoke`
     already is);
-  - `claim_type` = **`network.solemn.software.release`** (proposed);
+  - `claim_type` = **`org.cinderapps.hearth.software.release`** (settled by the user,
+    2026-12-01; written as a domain, `release.software.hearth.cinderapps.org`);
   - `claim_value` = canonical JSON:
     `{app, tag, commit, source, artifacts: {name: sha256}}`. `source`
     is the public repository URL. It is optional, and a release
     without it can't be reproduced by others.
-- **One claim type for every product.** The prefix names who defines
-  the claim's format (the solemn protocol), not who uses it. Every
-  creator — persona's, notevault's, anyone's — signs releases with the
-  same `network.solemn.software.release`; the product is `app` in the
-  value and the creator is the signing key. One shared type is what
-  lets one verifier (and hearth) check every product the same way, as
-  hearth's `build_reproduced` is one type for every rebuild.
-- **The creator claim doesn't depend on hearth.** It names no catalog.
+- **One claim type for every product, in hearth's namespace.** The
+  user, 2026-12-01: a name used by every product can't sit under
+  `network.solemn.*` (persona's); it belongs to hearth, which serves
+  them all, next to `org.cinderapps.hearth.build_reproduced`. Every
+  creator — persona's, notevault's, anyone's — signs releases with
+  `org.cinderapps.hearth.software.release`; the product is `app` in the value and the creator is the
+  signing key. hearth owns the definition; persona implements it, as it
+  does `build_reproduced`.
+- **The creator claim doesn't depend on hearth's servers.** Only its
+  name is hearth's: the value names no catalog, so it works for a
+  download that never went through hearth.
   hearth can carry it in addition to its own TUF signature, without
   replacing it (see the hearth note, hearth I004).
 - **Each release claim gets an OTS proof** (NIP-03, as for D002 claims).
@@ -93,8 +97,6 @@ This also works for a download that never goes through hearth.
 
 ## Open questions
 
-- **The claim_type name and namespace.** `network.solemn.software.release`
-  is proposed. The user settles it, as for `build_reproduced`.
 - **Rebuilds outside hearth.** `build_reproduced` requires
   `catalog_sha256`. Two options:
   - a generic rebuild claim whose subject is the creator and which
@@ -112,7 +114,7 @@ This also works for a download that never goes through hearth.
 
 ## Tasks
 
-- [ ] User settles the claim_type name
+- [x] User settles the claim_type name
 - [ ] `internal/release`: build, canonicalise and validate the claim
       value; tests in the style of `buildattest`
 - [ ] `persona release sign --app --tag --commit [--source] FILES...`:
@@ -142,3 +144,7 @@ reproducible `v0.1.0`). Note to hearth: hearth `plan/inbox/I004`.
 2026-12-01 — Proposed name changed to `network.solemn.software.release`
 (solemn.network reversed; the user pointed out persona.net isn't ours).
 Clarified it's one claim type shared by every product's creator.
+
+2026-12-01 — Name settled by the user: `org.cinderapps.hearth.software.release`
+(`release.software.hearth.cinderapps.org`). A name every product uses
+belongs to hearth's namespace, not persona's `network.solemn.*`.

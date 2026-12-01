@@ -22,6 +22,9 @@ uncommitted there.
    `hearth catalog publish`.
 2. **[[A020]]** extension ↔ app bridge, then **[[A018]]**'s share flows
    inside the app.
+3. **[[A021]]** creator-signed releases and `persona release verify`:
+   waits on the user settling the claim_type name and on hearth's reply
+   to hearth `plan/inbox/I004` (uncommitted in hearth).
 
 ---
 

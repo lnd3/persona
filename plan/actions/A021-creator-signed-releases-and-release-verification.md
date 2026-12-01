@@ -1,0 +1,133 @@
+---
+id: A021
+title: Creator-signed releases and a release verification procedure (who made it, who reproduced it, is the creator's key still good)
+status: PLANNING
+design: D001
+project: P001
+depends:
+  - persona:A017
+  - persona:A019
+created: 2026-12-01
+updated: 2026-12-01
+---
+
+## Context
+
+The user, 2026-12-01: "So now we can basically sign hearth binaries
+themselves, including any downloadable app, with a product creator id.
+Not only that, others can attest the builds are what they claim they
+are."
+
+Some of this already exists:
+
+- **Reproduced builds.** hearth D006 and superplan T020 cover them.
+  persona built the claim in A019 stage 1 (`persona attest build`,
+  `internal/buildattest`, `org.cinderapps.hearth.build_reproduced`).
+  Its subject is "the publisher key whose catalog was reproduced",
+  meaning the catalog operator (cinderapps).
+- **Key revocation.** [[A017]] / [[D002]] are built. A reader can tell
+  whether a key is `active`, `revoked`, `pending`, `contested` or
+  `final`, with Bitcoin ordering (OpenTimestamps, OTS) of what was
+  signed when.
+- **Reproducibility.** persona's own release is reproducible: two
+  builds of `v0.1.0` were byte-identical.
+
+What's new is the **product creator** as its own identity, separate
+from whoever runs the catalog:
+
+- the creator's persona key signs each release, so "who made this"
+  doesn't depend on the catalog, its server or its DNS;
+- rebuild attestations can point at the creator's release claim;
+- one reader procedure answers three questions at once: is the
+  signature good, has the creator's key been revoked or handed on,
+  and who reproduced the build.
+
+This also works for a download that never goes through hearth.
+
+## Decisions made here (proposed; the user settles names)
+
+- **No new event kind.** A release signature is a kind 3300
+  attestation, like `build_reproduced` and `key_revoke`:
+  - attester = the creator;
+  - subject `p` = the creator's own key (a self-claim, as `key_revoke`
+    already is);
+  - `claim_type` = **`net.persona.software.release`** (proposed);
+  - `claim_value` = canonical JSON:
+    `{app, tag, commit, source, artifacts: {name: sha256}}`. `source`
+    is the public repository URL. It is optional, and a release
+    without it can't be reproduced by others.
+- **The creator claim doesn't depend on hearth.** It names no catalog.
+  hearth can carry it in addition to its own TUF signature, without
+  replacing it (see the hearth note, hearth I004).
+- **Each release claim gets an OTS proof** (NIP-03, as for D002 claims).
+  That proof is what keeps old releases valid after the creator's key
+  is revoked:
+  - proven before the revocation's block → still valid;
+  - proven after, or never proven while the key is revoked → rejected;
+  - key `pending` or `contested` → shown as such, never silently
+    accepted;
+  - key `final` → the successor key signs new releases. Old releases
+    stay valid by the first rule.
+- **Trust stays relative to the viewer** (D001, A002):
+  - the verifier counts rebuild attestations only from attesters it
+    chooses, or weighs them with its own trust computation;
+  - there is no global "verified" flag;
+  - the default output lists attesters with their npubs, and reports
+    a count only under a policy the viewer chose.
+- **Honest limit, stated wherever this is described:**
+  - a thief holding the creator's key can sign a malicious release
+    before the owner notices and revokes;
+  - rebuild attestations only show that a binary matches *its* source,
+    not that the source is benign: a thief who also pushes malicious
+    source can get honest reproductions;
+  - what helps is the revocation watch (A017) and attesters who review
+    the source diff as well as rebuilding;
+  - this reduces the risk; it doesn't remove it.
+
+## Open questions
+
+- **The claim_type name and namespace.** `net.persona.software.release`
+  is proposed. The user settles it, as for `build_reproduced`.
+- **Rebuilds outside hearth.** `build_reproduced` requires
+  `catalog_sha256`. Two options:
+  - a generic rebuild claim whose subject is the creator and which
+    references the creator's release event id;
+  - make `catalog_sha256` optional in hearth's claim.
+
+  This is hearth's call for its namespace. Ask before adding a second
+  claim type.
+- **Which `p` a hearth rebuild names** when the release has a creator:
+  the creator, the catalog operator, or both (two events). This is in
+  the hearth note.
+- **Discovery for a plain download:** where the user learns the
+  creator's npub (the product page, `release.json`, a NIP-05 name on
+  `solemn.network`?).
+
+## Tasks
+
+- [ ] User settles the claim_type name
+- [ ] `internal/release`: build, canonicalise and validate the claim
+      value; tests in the style of `buildattest`
+- [ ] `persona release sign --app --tag --commit [--source] FILES...`:
+      hashes the files, signs, publishes and requests an OTS proof
+- [ ] `persona release verify --creator NPUB --app --tag FILES...`:
+      - hashes the files and finds the creator's matching claim;
+      - runs the D002 reader on the creator's key and applies the OTS
+        ordering rules above;
+      - lists `build_reproduced` (and any generic rebuild) attestations
+        whose hashes match;
+      - exits non-zero on mismatch, on revocation, or when nothing was
+        found.
+- [ ] Same check in the app UI: a "Verify a download" panel
+- [ ] Sign persona's own next release with this (dogfood), and record
+      the creator npub in `release.json` and on `solemn.network`
+- [ ] Document the honest limit on `solemn.network` next to the
+      feature
+- [ ] Reply from hearth on I004 (creator field, rebuild subject,
+      install display)
+
+## Log
+
+2026-12-01 — Filed at the user's request, from their observation above.
+Builds on what's there (`build_reproduced`, D002 revocation, a
+reproducible `v0.1.0`). Note to hearth: hearth `plan/inbox/I004`.

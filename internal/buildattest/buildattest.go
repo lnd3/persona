@@ -24,7 +24,7 @@ import (
 
 // ClaimType is proposed to hearth in superplan/plan/inbox/I009; if
 // hearth picks a different name, this constant is the one place to change.
-const ClaimType = "org.cinderapps.hearth.build_reproduced"
+const ClaimType = "org.cinderapps.hearth.software.build_reproduced"
 
 // Value is what was reproduced. Artifacts maps file name to SHA-256.
 type Value struct {

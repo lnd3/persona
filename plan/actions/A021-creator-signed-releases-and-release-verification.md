@@ -22,7 +22,7 @@ Some of this already exists:
 
 - **Reproduced builds.** hearth D006 and superplan T020 cover them.
   persona built the claim in A019 stage 1 (`persona attest build`,
-  `internal/buildattest`, `org.cinderapps.hearth.build_reproduced`).
+  `internal/buildattest`, `org.cinderapps.hearth.software.build_reproduced`).
   Its subject is "the publisher key whose catalog was reproduced",
   meaning the catalog operator (cinderapps).
 - **Key revocation.** [[A017]] / [[D002]] are built. A reader can tell
@@ -60,7 +60,7 @@ This also works for a download that never goes through hearth.
 - **One claim type for every product, in hearth's namespace.** The
   user, 2026-12-01: a name used by every product can't sit under
   `network.solemn.*` (persona's); it belongs to hearth, which serves
-  them all, next to `org.cinderapps.hearth.build_reproduced`. Every
+  them all, next to `org.cinderapps.hearth.software.build_reproduced`. Every
   creator — persona's, notevault's, anyone's — signs releases with
   `org.cinderapps.hearth.software.release`; the product is `app` in the value and the creator is the
   signing key. hearth owns the definition; persona implements it, as it
@@ -148,3 +148,7 @@ Clarified it's one claim type shared by every product's creator.
 2026-12-01 — Name settled by the user: `org.cinderapps.hearth.software.release`
 (`release.software.hearth.cinderapps.org`). A name every product uses
 belongs to hearth's namespace, not persona's `network.solemn.*`.
+
+2026-12-01 — For consistency the user renamed the rebuild claim too:
+`org.cinderapps.hearth.software.build_reproduced`. Both software claims
+now sit under `org.cinderapps.hearth.software.*`.

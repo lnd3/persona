@@ -36,7 +36,7 @@ A018's old Option A/B fork.
   the existing kind 3300 attestation: attester = the rebuilder,
   subject (`p`) = the publisher key whose catalog was reproduced
   (cinderapps'), `claim_type` in hearth's own namespace (proposed
-  `org.cinderapps.hearth.build_reproduced`; hearth owns that name, per
+  `org.cinderapps.hearth.software.build_reproduced`; hearth owns that name, per
   D001's permission-free reverse-domain governance), `claim_value` =
   canonical JSON `{app, tag, catalog_sha256, artifacts:{name:sha256}}`.
   It is therefore weighted by the same viewer-relative trust walk as
@@ -203,3 +203,10 @@ user's request, after it timed out on every publish today. The default
 is now `wss://nos.lol` alone, a single point of failure; `--relay`
 adds others. The A018 recovery page (`site/recovery.html`) still lists
 primal and is unchanged: it's deployed separately.
+
+2026-12-01 — Rebuild claim renamed by the user to
+`org.cinderapps.hearth.software.build_reproduced`
+(`build_reproduced.software.hearth.cinderapps.org`), so both of
+hearth's software claims share `.software.` with
+`org.cinderapps.hearth.software.release` ([[A021]]). Changed in
+`internal/buildattest`; hearth asked to update D006 via its I004.

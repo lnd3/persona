@@ -1,7 +1,7 @@
 ---
 id: D002
 title: Key revocation and migration — self-revocation, guardian-quorum migration, a chain any reader can follow from the old npub
-status: PLANNING
+status: IN_PROGRESS
 project: P001
 created: 2026-12-01
 updated: 2026-12-01
@@ -158,8 +158,10 @@ Operator left "from revocation onward vs. entirely" to us. Since
 by timestamp is unsafe**. So:
 
 - **A revoked key's own claims and outgoing trust edges are dropped
-  entirely**, except any with an OTS proof at a height *below* the
-  revocation's earliest proven height (provably made before). The
+  entirely**, except claims with an OTS proof at a height *below* the
+  revocation's earliest proven height (provably made before). As built,
+  outgoing **trust edges** get no such exception — stricter and simpler;
+  the owner re-issues them from the successor. The
   owner carries over anything else that matters by re-issuing it from
   the successor — cheap, and signed by a key the thief doesn't hold.
 - **Incoming trust to a revoked key transfers to its final successor
@@ -185,9 +187,9 @@ by timestamp is unsafe**. So:
 
 ## Open questions
 
-- OTS verification library: `github.com/nbd-wtf/opentimestamps`
-  (fiatjaf, same author as go-nostr) is the obvious candidate; not yet
-  checked for maintenance and audit state.
+- ~~OTS verification library~~ — resolved 2026-12-01: using
+  `github.com/nbd-wtf/opentimestamps` v0.4.0 for the proof format and
+  calendar protocol only, behind `internal/ots`'s guard (see Log).
 - Whether the browser extension / web pages should show revocation
   state; out of scope until [[A020]].
 - `W` as a protocol constant vs. a per-reader parameter. Constant for
@@ -201,3 +203,22 @@ decision ([[I003]]). Key finding while designing: every
 "first-come"/"from-revocation-onward" rule is broken by `created_at`
 being signer-chosen, so ordering moved to NIP-03 OTS block heights,
 and conflicts fail closed. Not built.
+
+2026-12-01 (later) — **Operator approved the 2016-block window and the
+fail-closed rule; built** ([[A017]]): `internal/ots`, `internal/revocation`,
+`internal/trust` (`ComputeResolved`/`ScoreResolved`), and the app commands
+`migrate`, `revoke`, `successor accept`, `guardian revoke`, `resolve`,
+`watch`, `ots stamp|upgrade`. Findings while building:
+- the OTS library panics on malformed input (36 of 3,000 mutated real
+  proofs, slice out of range) and has an esplora client with no
+  timeouts. Hence: a size cap and panic guard on every parse/compute,
+  and our own header client with timeouts that checks each header's
+  hash and proof of work;
+- default header source is mempool.space's esplora API (sees only
+  block heights/hashes), overridable per reader (`--esplora`,
+  `--no-chain`), as the design requires;
+- NIP-03 proofs are published under a throwaway key: a proof verifies
+  itself, so its author is irrelevant, and this avoids both a
+  passphrase prompt and linking the proof to the user;
+- `watch` must cover archived generations too: right after a
+  migration the old key is the one at risk.

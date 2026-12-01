@@ -1,7 +1,7 @@
 ---
 id: A017
 title: Identity key revocation (stolen-key gap)
-status: PLANNING
+status: IN_PROGRESS
 design: D002
 project: P001
 created: 2026-10-23
@@ -108,16 +108,22 @@ old key still working.
 - [x] `internal/trust` changes — revoked attester's claims dropped
       entirely unless OTS-proven earlier; incoming weight transfers to
       a final successor (D002)
-- [ ] Operator review of D002 before hearth is told it's settled
+- [x] Operator review of D002 — approved 2026-12-01 (2 weeks fine)
 
 ### Build (after D002 review)
-- [ ] Pick and vet an OTS library (D002 open question)
-- [ ] `internal/revocation`: claim builders/parsers, the reader
-      procedure (`Resolve(K) → active|revoked|pending|contested|final`)
-- [ ] `persona revoke` / `persona migrate` / `persona resolve NPUB`
-      in the app, publishing NIP-03 proofs alongside
-- [ ] The app watches for claims about its own key and alerts —
-      the owner's only defence inside the window
+- [x] Pick and vet an OTS library — nbd-wtf/opentimestamps v0.4.0,
+      guarded (`internal/ots`); verified against real NIP-03 proofs
+      from nos.lol and live mainnet headers
+- [x] `internal/revocation`: claims + reader procedure; 18 tests
+      incl. thief/rival/late-rival/foreign-designation/cycle/tamper;
+      two security rules mutation-checked
+- [x] App commands: `migrate`, `revoke`, `successor accept`,
+      `guardian revoke`, `resolve`, `watch`, `ots stamp|upgrade`
+- [x] `watch` alerts on claims you didn't make, across archived keys
+- [ ] Finish the real OTS loop: `ots upgrade` the test migration's
+      stamps once confirmed (hours), confirm the published NIP-03
+      proof verifies and `resolve` shows a proven height
+- [ ] Persistent alerting (tray/notifications) — with A019 stage 3
 - [ ] Update `internal/trust` to honor revocation
 - [ ] Real interop test, same discipline as every other claim type:
       publish a real revocation to a real relay, confirm a fresh
@@ -168,3 +174,18 @@ nobody inherits. A thief re-designating guardians gains nothing the
 stolen key didn't already give. Residual risk, stated in D002: an
 owner who doesn't notice within the window loses the identity to the
 thief. Waiting on operator review.
+
+2026-12-01 (later still) — **Built and verified** (see [[D002]]'s Log
+for the library and design findings). Real run with throwaway keys on
+`nos.lol`: `persona migrate` stored the new key as generation 2,
+archived the old one, published accept + revoke and stamped both at
+the calendars; `persona resolve` from outside showed `pending`. A
+"thief" holding a copy of the old key then named a rival successor:
+`resolve` turned to `contested` (nobody inherits) and the owner's
+`watch` flagged exactly the thief's two claims, not its own. Fixed
+along the way: flags after positional arguments (`resolve NPUB
+--relay …`) were silently treated as arguments — Go's flag package
+stops at the first positional; `watch` originally only watched the
+current key and gave the wrong contest instructions. Left: the OTS
+upgrade → NIP-03 publish → verified-height loop needs real Bitcoin
+confirmation (hours).

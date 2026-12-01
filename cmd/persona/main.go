@@ -84,7 +84,7 @@ func (a *app) in() *bufio.Reader {
 
 func (a *app) run(args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprint(a.stdout, usage)
+		fmt.Fprint(a.stdout, usage+revocationUsage)
 		return nil
 	}
 	cmd, rest := args[0], args[1:]
@@ -102,6 +102,20 @@ func (a *app) run(args []string) error {
 		return a.cmdPublish(rest)
 	case "verify":
 		return a.cmdVerify(rest)
+	case "revoke":
+		return a.cmdRevoke(rest)
+	case "migrate":
+		return a.cmdMigrate(rest)
+	case "successor":
+		return a.cmdSuccessor(rest)
+	case "guardian":
+		return a.cmdGuardian(rest)
+	case "resolve":
+		return a.cmdResolve(rest)
+	case "watch":
+		return a.cmdWatch(rest)
+	case "ots":
+		return a.cmdOTS(rest)
 	case "attest":
 		if len(rest) == 0 || rest[0] != "build" {
 			return errors.New("usage: persona attest build ... (see persona help)")
@@ -203,7 +217,7 @@ func (a *app) cmdInit(args []string) error {
 	var c common
 	fs := a.flags("init", &c)
 	imp := fs.Bool("import", false, "import an existing nsec (or hex key) instead of generating one")
-	if err := fs.Parse(args); err != nil {
+	if err := parse(fs, args); err != nil {
 		return err
 	}
 	s, err := a.store(&c)
@@ -270,7 +284,7 @@ func parsePrivate(s string) (identity.Persona, error) {
 
 func (a *app) cmdWhoami(args []string) error {
 	var c common
-	if err := a.flags("whoami", &c).Parse(args); err != nil {
+	if err := parse(a.flags("whoami", &c), args); err != nil {
 		return err
 	}
 	p, err := a.unlock(&c, false)
@@ -334,7 +348,7 @@ func (a *app) printJSON(v any) error {
 func (a *app) cmdSign(args []string) error {
 	var c common
 	fs := a.flags("sign", &c)
-	if err := fs.Parse(args); err != nil {
+	if err := parse(fs, args); err != nil {
 		return err
 	}
 	evt, fromStdin, err := a.readEvent(fs)
@@ -351,7 +365,7 @@ func (a *app) cmdPublish(args []string) error {
 	var c common
 	fs := a.flags("publish", &c)
 	timeout := fs.Duration("timeout", 15*time.Second, "overall timeout")
-	if err := fs.Parse(args); err != nil {
+	if err := parse(fs, args); err != nil {
 		return err
 	}
 	evt, fromStdin, err := a.readEvent(fs)
@@ -400,7 +414,7 @@ func (a *app) cmdVerify(args []string) error {
 	timeout := fs.Duration("timeout", 15*time.Second, "overall timeout")
 	var tags multi
 	fs.Var(&tags, "tag", "single-letter tag filter k=v (repeatable)")
-	if err := fs.Parse(args); err != nil {
+	if err := parse(fs, args); err != nil {
 		return err
 	}
 	if *author == "" {
@@ -482,7 +496,7 @@ func (a *app) cmdAttestBuild(args []string) error {
 	timeout := fs.Duration("timeout", 15*time.Second, "overall publish timeout")
 	var artifacts multi
 	fs.Var(&artifacts, "artifact", "NAME=SHA256 (repeatable)")
-	if err := fs.Parse(args); err != nil {
+	if err := parse(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() > 0 {
@@ -518,4 +532,42 @@ func (a *app) cmdAttestBuild(args []string) error {
 		return a.publish(&c, evt, *timeout)
 	}
 	return a.printJSON(evt)
+}
+
+func identityNpub(hex string) (string, error) { return nip19.EncodePublicKey(hex) }
+
+// parse is fs.Parse that also accepts flags after positional arguments
+// ("persona resolve NPUB --relay URL"): Go's flag package stops at the
+// first positional argument, so flags are moved in front of them first.
+// "--" still ends flag parsing.
+func parse(fs *flag.FlagSet, args []string) error {
+	var flags, pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			pos = append(pos, args[i+1:]...)
+			break
+		}
+		if len(a) < 2 || a[0] != '-' {
+			pos = append(pos, a)
+			continue
+		}
+		flags = append(flags, a)
+		name := strings.TrimLeft(a, "-")
+		if strings.Contains(name, "=") {
+			continue
+		}
+		f := fs.Lookup(name)
+		if f == nil {
+			continue // fs.Parse reports it
+		}
+		if b, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() {
+			continue
+		}
+		if i+1 < len(args) {
+			i++
+			flags = append(flags, args[i])
+		}
+	}
+	return fs.Parse(append(append(flags, "--"), pos...))
 }

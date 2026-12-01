@@ -37,10 +37,11 @@ func (h *harness) run(stdin string, args ...string) (string, string, error) {
 	a := &app{stdin: strings.NewReader(stdin), stdout: &out, stderr: &errb,
 		getenv: func(string) string { return "" }, workFactor: 10,
 		readPassword: func() ([]byte, error) { h.t.Fatal("unexpected terminal prompt"); return nil, nil }}
-	if len(args) > 0 && args[0] != "attest" {
+	twoWord := map[string]bool{"attest": true, "successor": true, "guardian": true, "ots": true}
+	if len(args) > 0 && !twoWord[args[0]] {
 		args = append([]string{args[0], "--keystore", h.ks}, args[1:]...)
 	} else if len(args) > 1 {
-		args = append([]string{"attest", args[1], "--keystore", h.ks}, args[2:]...)
+		args = append([]string{args[0], args[1], "--keystore", h.ks}, args[2:]...)
 	}
 	err := a.run(args)
 	return out.String(), errb.String(), err

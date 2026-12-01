@@ -142,7 +142,7 @@ the attestation event kind itself. Two parts, working together:
 
 - **A namespacing convention, so minting a new `claim_type` never
   needs anyone's permission.** Every `claim_type` carries a
-  reverse-domain-style prefix (e.g. `network.solemn.skill.rust`,
+  reverse-domain-style prefix (e.g. `network.solemn.core.skill`, with `rust` in the value,
   `com.example.recovery_guardian`) — this alone prevents collision
   with no registry required at all, the same purpose NIP-78's own
   app-data namespacing already serves elsewhere in the Nostr

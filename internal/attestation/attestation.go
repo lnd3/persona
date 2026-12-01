@@ -23,7 +23,7 @@ import (
 const Kind = 3300
 
 // claimTypeRE enforces D001's reverse-domain namespacing convention
-// for claim_type (e.g. "network.solemn.skill.rust"): at least two
+// for claim_type (e.g. "network.solemn.core.skill"): at least two
 // lowercase, dot-separated labels, so minting a new claim_type never
 // collides with anyone else's without needing a registry to prevent
 // it. Labels may use hyphens or underscores — underscores specifically

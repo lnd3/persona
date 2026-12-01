@@ -152,3 +152,13 @@ belongs to hearth's namespace, not persona's `network.solemn.*`.
 2026-12-01 — For consistency the user renamed the rebuild claim too:
 `org.cinderapps.hearth.software.build_reproduced`. Both software claims
 now sit under `org.cinderapps.hearth.software.*`.
+
+2026-12-01 — Rebuild check, no attestation published: a fresh clone of
+tag `v0.1.1` rebuilt with `build/build.sh` gave archives whose SHA-256
+matches all 9 persona v0.1.1 targets in hearth's live TUF `targets.json`
+(and all 10 files of the release folder). Same machine and toolchain as
+the release build, and the TUF signatures on the fetched metadata were
+not checked, only its hashes read. Attestations wait on hearth's I004
+answer (subject key, what `catalog_sha256` hashes) and D006 adopting
+the renamed claim. The user notes an own attestation still has value: it
+publicly names the builder and a Nostr contact.

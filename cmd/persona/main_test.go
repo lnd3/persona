@@ -1,0 +1,186 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nbd-wtf/go-nostr"
+
+	"github.com/lnd3/persona/internal/buildattest"
+	"github.com/lnd3/persona/internal/identity"
+	"github.com/lnd3/persona/internal/relays"
+)
+
+type harness struct {
+	t        *testing.T
+	ks       string
+	passFile string
+}
+
+func newHarness(t *testing.T) *harness {
+	dir := t.TempDir()
+	pf := filepath.Join(dir, "pass")
+	if err := os.WriteFile(pf, []byte("test passphrase\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return &harness{t: t, ks: filepath.Join(dir, "keystore.age"), passFile: pf}
+}
+
+// run executes the CLI with stdin as given; returns stdout, stderr, error.
+func (h *harness) run(stdin string, args ...string) (string, string, error) {
+	var out, errb bytes.Buffer
+	a := &app{stdin: strings.NewReader(stdin), stdout: &out, stderr: &errb,
+		getenv: func(string) string { return "" }, workFactor: 10,
+		readPassword: func() ([]byte, error) { h.t.Fatal("unexpected terminal prompt"); return nil, nil }}
+	if len(args) > 0 && args[0] != "attest" {
+		args = append([]string{args[0], "--keystore", h.ks}, args[1:]...)
+	} else if len(args) > 1 {
+		args = append([]string{"attest", args[1], "--keystore", h.ks}, args[2:]...)
+	}
+	err := a.run(args)
+	return out.String(), errb.String(), err
+}
+
+func (h *harness) init() string {
+	out, _, err := h.run("", "init", "--passphrase-file", h.passFile)
+	if err != nil {
+		h.t.Fatalf("init: %v", err)
+	}
+	return strings.TrimSpace(out)
+}
+
+func TestInitWhoamiAndKeyAtRest(t *testing.T) {
+	h := newHarness(t)
+	npub := h.init()
+	if !strings.HasPrefix(npub, "npub1") {
+		t.Fatalf("init printed %q", npub)
+	}
+	out, _, err := h.run("test passphrase\n", "whoami")
+	if err != nil || strings.TrimSpace(out) != npub {
+		t.Fatalf("whoami: %q %v", out, err)
+	}
+	if _, _, err := h.run("wrong\n", "whoami"); err == nil {
+		t.Fatal("wrong passphrase accepted")
+	}
+	if _, _, err := h.run("", "init", "--passphrase-file", h.passFile); err == nil {
+		t.Fatal("second init overwrote the keystore")
+	}
+	raw, _ := os.ReadFile(h.ks)
+	if bytes.Contains(raw, []byte("nsec1")) || !bytes.HasPrefix(raw, []byte("age-encryption.org/v1")) {
+		t.Fatal("keystore is not an age file")
+	}
+}
+
+func TestImportKnownKey(t *testing.T) {
+	h := newHarness(t)
+	p, _ := identity.New()
+	nsec, _ := p.Nsec()
+	out, _, err := h.run(nsec+"\n", "init", "--import", "--passphrase-file", h.passFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := p.Npub()
+	if strings.TrimSpace(out) != want {
+		t.Fatalf("imported npub %q, want %q", out, want)
+	}
+	if _, _, err := newHarness(t).run("nsec1garbage\n", "init", "--import", "--passphrase-file", h.passFile); err == nil {
+		t.Fatal("garbage nsec accepted")
+	}
+}
+
+func TestSignThenVerify(t *testing.T) {
+	h := newHarness(t)
+	h.init()
+	unsigned := `{"kind":30078,"content":"anchor","tags":[["d","hearth-anchors"]]}`
+	if _, _, err := h.run(unsigned, "sign"); err == nil || !strings.Contains(err.Error(), "--passphrase-file") {
+		t.Fatalf("event + passphrase both on stdin should be refused clearly, got %v", err)
+	}
+	out, _, err := h.run(unsigned, "sign", "--passphrase-file", h.passFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var evt nostr.Event
+	if err := json.Unmarshal([]byte(out), &evt); err != nil {
+		t.Fatal(err)
+	}
+	if evt.Kind != 30078 || evt.Content != "anchor" || evt.CreatedAt == 0 || relays.Check(&evt) != nil {
+		t.Fatalf("bad signed event: %s", out)
+	}
+	if _, _, err := h.run(out, "verify"); err != nil {
+		t.Fatalf("verify signed: %v", err)
+	}
+	evt.Content = "tampered"
+	b, _ := json.Marshal(evt)
+	if _, _, err := h.run(string(b), "verify"); err == nil {
+		t.Fatal("tampered event verified")
+	}
+}
+
+func TestAttestBuild(t *testing.T) {
+	h := newHarness(t)
+	h.init()
+	pub, _ := identity.New()
+	npub, _ := pub.Npub()
+	hash := strings.Repeat("0f", 32)
+	out, _, err := h.run("test passphrase\n", "attest", "build", "--publisher", npub,
+		"--app", "cindertunnel", "--tag", "v0.3.1", "--catalog-sha256", hash,
+		"--artifact", "cindertunnel-linux-amd64="+strings.ToUpper(hash))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var evt nostr.Event
+	_ = json.Unmarshal([]byte(out), &evt)
+	c, v, err := buildattest.Parse(&evt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.SubjectKey != pub.PublicKey || v.Artifacts["cindertunnel-linux-amd64"] != hash {
+		t.Fatalf("claim wrong: %+v %+v", c, v)
+	}
+	// Bad input fails before any passphrase is asked for.
+	if _, _, err := h.run("", "attest", "build", "--publisher", npub, "--app", "x", "--tag", "v1",
+		"--catalog-sha256", "nope", "--artifact", "a="+hash); err == nil || strings.Contains(err.Error(), "passphrase") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// TestRelayRoundTrip is the real interop check A019 requires: publish a
+// signed event to real relays with the CLI, then fetch it back with the
+// CLI over fresh connections and confirm it verifies. Skipped with -short
+// or when no relay is reachable.
+func TestRelayRoundTrip(t *testing.T) {
+	if testing.Short() {
+		t.Skip("network round trip skipped in -short mode")
+	}
+	h := newHarness(t)
+	npub := h.init()
+	marker := "persona A019 interop " + time.Now().UTC().Format(time.RFC3339Nano)
+	unsigned := `{"kind":1,"content":` + jsonString(marker) + `}`
+	out, errOut, err := h.run(unsigned, "publish", "--passphrase-file", h.passFile)
+	if err != nil {
+		t.Skipf("no relay accepted the event, skipping: %v\n%s", err, errOut)
+	}
+	t.Logf("publish:\n%s", errOut)
+	var sent nostr.Event
+	_ = json.Unmarshal([]byte(out), &sent)
+
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		got, errOut, err := h.run("", "verify", "--author", npub, "--kind", "1")
+		if err == nil && strings.Contains(got, sent.ID) {
+			t.Logf("verify:\n%s", errOut)
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("event %s not fetched back: %v\n%s", sent.ID, err, errOut)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+func jsonString(s string) string { b, _ := json.Marshal(s); return string(b) }

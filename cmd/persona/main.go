@@ -1,0 +1,514 @@
+// Command persona is the installable persona app (plan/actions/A019):
+// it holds a persona key encrypted at rest and signs, publishes,
+// verifies and attests with it from the command line.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/nbd-wtf/go-nostr"
+	"github.com/nbd-wtf/go-nostr/nip19"
+	"golang.org/x/term"
+
+	"github.com/lnd3/persona/internal/buildattest"
+	"github.com/lnd3/persona/internal/identity"
+	"github.com/lnd3/persona/internal/keystore"
+	"github.com/lnd3/persona/internal/relays"
+)
+
+const usage = `persona — a keypair-anchored identity, from the command line
+
+Usage:
+  persona init [--import]            create (or import) your key, encrypted under a passphrase
+  persona whoami                     print your npub
+  persona sign [FILE|-]              sign an event given as JSON; print the signed event
+  persona publish [FILE|-]           sign (if unsigned) and publish an event to relays
+  persona verify [FILE|-]            check a signed event's id and signature
+  persona verify --author NPUB [--kind N] [--tag k=v] [--limit N]
+                                     fetch events from relays and print those that verify
+  persona attest build --publisher NPUB --app APP --tag TAG
+         --catalog-sha256 HEX --artifact NAME=HEX [--artifact ...] [--publish]
+                                     attest that you reproduced a published build
+
+Common flags (after the subcommand):
+  --keystore PATH         keystore file (default: $PERSONA_KEYSTORE or <config dir>/persona/keystore.age)
+  --passphrase-file PATH  read the passphrase from a file instead of prompting
+  --relay URL             relay to use; repeatable (default: wss://nos.lol, wss://relay.primal.net)
+
+An unsigned event is JSON with at least "kind"; "content", "tags" and
+"created_at" are optional (created_at defaults to now). The key is
+never printed and never leaves this process.
+`
+
+func main() {
+	a := &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr,
+		stdinIsTerminal: term.IsTerminal(int(os.Stdin.Fd())),
+		readPassword:    func() ([]byte, error) { return term.ReadPassword(int(os.Stdin.Fd())) },
+		getenv:          os.Getenv, workFactor: keystore.DefaultWorkFactor}
+	if err := a.run(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "persona:", err)
+		os.Exit(1)
+	}
+}
+
+type app struct {
+	stdin           io.Reader
+	stdout, stderr  io.Writer
+	stdinIsTerminal bool
+	readPassword    func() ([]byte, error)
+	getenv          func(string) string
+	workFactor      int
+
+	stdinBuf *bufio.Reader
+}
+
+func (a *app) in() *bufio.Reader {
+	if a.stdinBuf == nil {
+		a.stdinBuf = bufio.NewReader(a.stdin)
+	}
+	return a.stdinBuf
+}
+
+func (a *app) run(args []string) error {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Fprint(a.stdout, usage)
+		return nil
+	}
+	cmd, rest := args[0], args[1:]
+	switch cmd {
+	case "init":
+		return a.cmdInit(rest)
+	case "whoami":
+		return a.cmdWhoami(rest)
+	case "sign":
+		return a.cmdSign(rest)
+	case "publish":
+		return a.cmdPublish(rest)
+	case "verify":
+		return a.cmdVerify(rest)
+	case "attest":
+		if len(rest) == 0 || rest[0] != "build" {
+			return errors.New("usage: persona attest build ... (see persona help)")
+		}
+		return a.cmdAttestBuild(rest[1:])
+	default:
+		return fmt.Errorf("unknown command %q (see persona help)", cmd)
+	}
+}
+
+// common holds the flags every subcommand shares.
+type common struct {
+	keystore       string
+	passphraseFile string
+	relays         multi
+}
+
+type multi []string
+
+func (m *multi) String() string     { return strings.Join(*m, ",") }
+func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
+
+func (a *app) flags(name string, c *common) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(a.stderr)
+	fs.StringVar(&c.keystore, "keystore", "", "keystore file")
+	fs.StringVar(&c.passphraseFile, "passphrase-file", "", "read the passphrase from this file")
+	fs.Var(&c.relays, "relay", "relay URL (repeatable)")
+	return fs
+}
+
+func (c *common) relayList() []string {
+	if len(c.relays) == 0 {
+		return relays.Default
+	}
+	return c.relays
+}
+
+func (a *app) store(c *common) (keystore.FileStore, error) {
+	path := c.keystore
+	if path == "" {
+		path = a.getenv("PERSONA_KEYSTORE")
+	}
+	if path == "" {
+		var err error
+		if path, err = keystore.DefaultPath(); err != nil {
+			return keystore.FileStore{}, err
+		}
+	}
+	return keystore.FileStore{Path: path, WorkFactor: a.workFactor}, nil
+}
+
+// secret reads one secret line: from --passphrase-file if given, from
+// the terminal (no echo) if stdin is one, or else from the next line
+// of stdin. stdinBusy means stdin carries other input (an event), so
+// it can't also carry the passphrase.
+func (a *app) secret(prompt, file string, stdinBusy bool) ([]byte, error) {
+	if file != "" {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		return []byte(strings.TrimRight(string(b), "\r\n")), nil
+	}
+	if a.stdinIsTerminal {
+		fmt.Fprint(a.stderr, prompt)
+		b, err := a.readPassword()
+		fmt.Fprintln(a.stderr)
+		return b, err
+	}
+	if stdinBusy {
+		return nil, errors.New("the event is on stdin, so give the passphrase with --passphrase-file")
+	}
+	line, err := a.in().ReadString('\n')
+	if err != nil && (err != io.EOF || line == "") {
+		return nil, errors.New("no passphrase on stdin")
+	}
+	return []byte(strings.TrimRight(line, "\r\n")), nil
+}
+
+func (a *app) unlock(c *common, stdinBusy bool) (identity.Persona, error) {
+	s, err := a.store(c)
+	if err != nil {
+		return identity.Persona{}, err
+	}
+	if !s.Exists() {
+		return identity.Persona{}, keystore.ErrNotFound
+	}
+	pass, err := a.secret("Passphrase: ", c.passphraseFile, stdinBusy)
+	if err != nil {
+		return identity.Persona{}, err
+	}
+	defer clear(pass)
+	rec, err := s.Unlock(pass)
+	return rec.Persona, err
+}
+
+func (a *app) cmdInit(args []string) error {
+	var c common
+	fs := a.flags("init", &c)
+	imp := fs.Bool("import", false, "import an existing nsec (or hex key) instead of generating one")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	s, err := a.store(&c)
+	if err != nil {
+		return err
+	}
+	if s.Exists() {
+		return fmt.Errorf("%w: %s", keystore.ErrExists, s.Path)
+	}
+	var p identity.Persona
+	if *imp {
+		raw, err := a.secret("Private key (nsec or hex): ", "", false)
+		if err != nil {
+			return err
+		}
+		p, err = parsePrivate(strings.TrimSpace(string(raw)))
+		clear(raw)
+		if err != nil {
+			return err
+		}
+	} else if p, err = identity.New(); err != nil {
+		return err
+	}
+	pass, err := a.secret("New passphrase: ", c.passphraseFile, false)
+	if err != nil {
+		return err
+	}
+	defer clear(pass)
+	if len(pass) == 0 {
+		return errors.New("empty passphrase")
+	}
+	if a.stdinIsTerminal && c.passphraseFile == "" {
+		again, err := a.secret("Repeat passphrase: ", "", false)
+		if err != nil {
+			return err
+		}
+		defer clear(again)
+		if string(again) != string(pass) {
+			return errors.New("passphrases don't match")
+		}
+	}
+	if err := s.Create(pass, keystore.NewRecord(p)); err != nil {
+		return err
+	}
+	npub, _ := p.Npub()
+	fmt.Fprintf(a.stderr, "Key stored, encrypted, in %s\n", s.Path)
+	fmt.Fprintln(a.stdout, npub)
+	return nil
+}
+
+func parsePrivate(s string) (identity.Persona, error) {
+	if strings.HasPrefix(s, "nsec1") {
+		prefix, v, err := nip19.Decode(s)
+		if err != nil || prefix != "nsec" {
+			return identity.Persona{}, errors.New("not a valid nsec")
+		}
+		s, _ = v.(string)
+	}
+	if len(s) != 64 {
+		return identity.Persona{}, errors.New("not a valid private key")
+	}
+	return identity.FromPrivateKey(s)
+}
+
+func (a *app) cmdWhoami(args []string) error {
+	var c common
+	if err := a.flags("whoami", &c).Parse(args); err != nil {
+		return err
+	}
+	p, err := a.unlock(&c, false)
+	if err != nil {
+		return err
+	}
+	npub, err := p.Npub()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(a.stdout, npub)
+	return nil
+}
+
+// readEvent reads an event from a file or stdin ("-" or no argument).
+func (a *app) readEvent(fs *flag.FlagSet) (evt *nostr.Event, fromStdin bool, err error) {
+	if fs.NArg() > 1 {
+		return nil, false, errors.New("give at most one event file")
+	}
+	var data []byte
+	if fs.NArg() == 0 || fs.Arg(0) == "-" {
+		fromStdin = true
+		data, err = io.ReadAll(a.in())
+	} else {
+		data, err = os.ReadFile(fs.Arg(0))
+	}
+	if err != nil {
+		return nil, fromStdin, err
+	}
+	evt = &nostr.Event{}
+	if err := json.Unmarshal(data, evt); err != nil {
+		return nil, fromStdin, fmt.Errorf("event JSON: %w", err)
+	}
+	return evt, fromStdin, nil
+}
+
+func (a *app) signEvent(c *common, evt *nostr.Event, stdinBusy bool) error {
+	if evt.Kind < 0 || evt.Kind > 65535 {
+		return errors.New("kind out of range")
+	}
+	p, err := a.unlock(c, stdinBusy)
+	if err != nil {
+		return err
+	}
+	if evt.CreatedAt == 0 {
+		evt.CreatedAt = nostr.Now()
+	}
+	if evt.Tags == nil {
+		evt.Tags = nostr.Tags{}
+	}
+	evt.ID, evt.Sig = "", ""
+	return evt.Sign(p.PrivateKey)
+}
+
+func (a *app) printJSON(v any) error {
+	enc := json.NewEncoder(a.stdout)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(v)
+}
+
+func (a *app) cmdSign(args []string) error {
+	var c common
+	fs := a.flags("sign", &c)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	evt, fromStdin, err := a.readEvent(fs)
+	if err != nil {
+		return err
+	}
+	if err := a.signEvent(&c, evt, fromStdin); err != nil {
+		return err
+	}
+	return a.printJSON(evt)
+}
+
+func (a *app) cmdPublish(args []string) error {
+	var c common
+	fs := a.flags("publish", &c)
+	timeout := fs.Duration("timeout", 15*time.Second, "overall timeout")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	evt, fromStdin, err := a.readEvent(fs)
+	if err != nil {
+		return err
+	}
+	if evt.Sig == "" {
+		if err := a.signEvent(&c, evt, fromStdin); err != nil {
+			return err
+		}
+	}
+	return a.publish(&c, evt, *timeout)
+}
+
+func (a *app) publish(c *common, evt *nostr.Event, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	res, err := relays.Publish(ctx, evt, c.relayList())
+	if err != nil {
+		return err
+	}
+	ok := 0
+	for _, r := range res {
+		if r.Err != nil {
+			fmt.Fprintf(a.stderr, "  fail  %s: %v\n", r.Relay, r.Err)
+		} else {
+			ok++
+			fmt.Fprintf(a.stderr, "  ok    %s\n", r.Relay)
+		}
+	}
+	if err := a.printJSON(evt); err != nil {
+		return err
+	}
+	if ok == 0 {
+		return errors.New("no relay accepted the event")
+	}
+	return nil
+}
+
+func (a *app) cmdVerify(args []string) error {
+	var c common
+	fs := a.flags("verify", &c)
+	author := fs.String("author", "", "npub (or hex) whose events to fetch")
+	kind := fs.Int("kind", -1, "event kind")
+	limit := fs.Int("limit", 50, "maximum events to ask each relay for")
+	timeout := fs.Duration("timeout", 15*time.Second, "overall timeout")
+	var tags multi
+	fs.Var(&tags, "tag", "single-letter tag filter k=v (repeatable)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *author == "" {
+		evt, _, err := a.readEvent(fs)
+		if err != nil {
+			return err
+		}
+		if err := relays.Check(evt); err != nil {
+			return fmt.Errorf("does not verify: %w", err)
+		}
+		npub, _ := nip19.EncodePublicKey(evt.PubKey)
+		fmt.Fprintf(a.stderr, "verified: kind %d by %s\n", evt.Kind, npub)
+		return a.printJSON(evt)
+	}
+
+	pk, err := parsePublic(*author)
+	if err != nil {
+		return err
+	}
+	f := nostr.Filter{Authors: []string{pk}, Limit: *limit}
+	if *kind >= 0 {
+		f.Kinds = []int{*kind}
+	}
+	if len(tags) > 0 {
+		f.Tags = nostr.TagMap{}
+		for _, t := range tags {
+			k, v, ok := strings.Cut(t, "=")
+			if !ok || len(k) != 1 {
+				return fmt.Errorf("--tag %q: want a single-letter key, k=v", t)
+			}
+			f.Tags[k] = append(f.Tags[k], v)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
+	got, err := relays.Fetch(ctx, f, c.relayList())
+	if err != nil {
+		return err
+	}
+	answered := 0
+	for _, r := range got.Results {
+		if r.Err != nil {
+			fmt.Fprintf(a.stderr, "  fail  %s: %v\n", r.Relay, r.Err)
+		} else {
+			answered++
+		}
+	}
+	for _, e := range got.Events {
+		if err := a.printJSON(e); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(a.stderr, "%d verified event(s) from %d/%d relay(s); %d rejected\n",
+		len(got.Events), answered, len(got.Results), got.Rejected)
+	if answered == 0 {
+		return errors.New("no relay answered")
+	}
+	return nil
+}
+
+func parsePublic(s string) (string, error) {
+	if strings.HasPrefix(s, "npub1") {
+		return identity.DecodeNpub(s)
+	}
+	if !nostr.IsValidPublicKey(s) {
+		return "", fmt.Errorf("%q is not an npub or hex public key", s)
+	}
+	return s, nil
+}
+
+func (a *app) cmdAttestBuild(args []string) error {
+	var c common
+	fs := a.flags("attest build", &c)
+	publisher := fs.String("publisher", "", "npub (or hex) of the publisher whose catalog you reproduced")
+	appName := fs.String("app", "", "app name")
+	tag := fs.String("tag", "", "release tag")
+	catalog := fs.String("catalog-sha256", "", "SHA-256 of the signed catalog entry")
+	pub := fs.Bool("publish", false, "publish the claim to relays as well as printing it")
+	timeout := fs.Duration("timeout", 15*time.Second, "overall publish timeout")
+	var artifacts multi
+	fs.Var(&artifacts, "artifact", "NAME=SHA256 (repeatable)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	pk, err := parsePublic(*publisher)
+	if err != nil {
+		return fmt.Errorf("--publisher: %w", err)
+	}
+	v := buildattest.Value{App: *appName, Tag: *tag, CatalogSHA256: strings.ToLower(*catalog), Artifacts: map[string]string{}}
+	for _, kv := range artifacts {
+		name, h, ok := strings.Cut(kv, "=")
+		if !ok {
+			return fmt.Errorf("--artifact %q: want NAME=SHA256", kv)
+		}
+		if _, dup := v.Artifacts[name]; dup {
+			return fmt.Errorf("--artifact %q given twice", name)
+		}
+		v.Artifacts[name] = strings.ToLower(h)
+	}
+	if _, err := v.Canonical(); err != nil { // fail before asking for a passphrase
+		return err
+	}
+	p, err := a.unlock(&c, false)
+	if err != nil {
+		return err
+	}
+	evt, err := buildattest.New(p, pk, v)
+	if err != nil {
+		return err
+	}
+	if *pub {
+		return a.publish(&c, evt, *timeout)
+	}
+	return a.printJSON(evt)
+}

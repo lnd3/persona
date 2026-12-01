@@ -1,0 +1,98 @@
+// Package buildattest is the reproduced-build claim hearth D006 asked
+// for: "I rebuilt this tag and got the same hashes as the publisher's
+// signed catalog." It is an ordinary kind 3300 attestation (see A019's
+// Decisions), so it gets the same viewer-relative trust as any other
+// claim — there is no global "reproduced" flag.
+//
+//	attester    = the rebuilder
+//	subject (p) = the publisher key whose catalog was reproduced
+//	claim_type  = ClaimType (hearth's namespace; hearth owns the name)
+//	claim_value = canonical JSON of Value
+package buildattest
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/nbd-wtf/go-nostr"
+
+	"github.com/lnd3/persona/internal/attestation"
+	"github.com/lnd3/persona/internal/identity"
+)
+
+// ClaimType is proposed to hearth in superplan/plan/inbox/I009; if
+// hearth picks a different name, this constant is the one place to change.
+const ClaimType = "org.cinderapps.hearth.build_reproduced"
+
+// Value is what was reproduced. Artifacts maps file name to SHA-256.
+type Value struct {
+	App           string            `json:"app"`
+	Tag           string            `json:"tag"`
+	CatalogSHA256 string            `json:"catalog_sha256"`
+	Artifacts     map[string]string `json:"artifacts"`
+}
+
+func (v Value) validate() error {
+	if v.App == "" || v.Tag == "" {
+		return errors.New("buildattest: app and tag are required")
+	}
+	if !isSHA256(v.CatalogSHA256) {
+		return errors.New("buildattest: catalog_sha256 must be 64 hex characters")
+	}
+	if len(v.Artifacts) == 0 {
+		return errors.New("buildattest: at least one artifact hash is required")
+	}
+	for name, h := range v.Artifacts {
+		if name == "" || !isSHA256(h) {
+			return fmt.Errorf("buildattest: artifact %q: hash must be 64 hex characters", name)
+		}
+	}
+	return nil
+}
+
+func isSHA256(s string) bool {
+	b, err := hex.DecodeString(s)
+	return err == nil && len(b) == 32 && s == hex.EncodeToString(b) // lowercase only
+}
+
+// Canonical encodes v deterministically: encoding/json sorts map keys
+// and Value's fields have a fixed order, so equal values give equal bytes.
+func (v Value) Canonical() (string, error) {
+	if err := v.validate(); err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(v)
+	return string(b), err
+}
+
+// New builds and signs the claim.
+func New(rebuilder identity.Persona, publisherPubKey string, v Value) (*nostr.Event, error) {
+	cv, err := v.Canonical()
+	if err != nil {
+		return nil, err
+	}
+	summary := fmt.Sprintf("Reproduced build: %s %s (%d artifacts) matches the publisher's catalog.", v.App, v.Tag, len(v.Artifacts))
+	return attestation.New(rebuilder, publisherPubKey, ClaimType, cv, summary)
+}
+
+// Parse verifies evt and, if it's a reproduced-build claim, returns
+// its attestation fields and decoded value.
+func Parse(evt *nostr.Event) (attestation.Claim, Value, error) {
+	c, err := attestation.Verify(evt)
+	if err != nil {
+		return c, Value{}, err
+	}
+	if c.ClaimType != ClaimType {
+		return c, Value{}, fmt.Errorf("buildattest: claim_type %q is not %q", c.ClaimType, ClaimType)
+	}
+	var v Value
+	if err := json.Unmarshal([]byte(c.ClaimValue), &v); err != nil {
+		return c, Value{}, fmt.Errorf("buildattest: claim_value: %w", err)
+	}
+	if err := v.validate(); err != nil {
+		return c, Value{}, err
+	}
+	return c, v, nil
+}

@@ -2,7 +2,7 @@
 id: A017
 title: Identity key revocation (stolen-key gap)
 status: PLANNING
-design: D001
+design: D002
 project: P001
 created: 2026-10-23
 updated: 2026-12-01
@@ -97,20 +97,27 @@ old key still working.
 ### Design (unblocked 2026-12-01 — operator decided the fork, see I003)
 - [x] Resolve the reconstruct-vs-migrate fork — **operator: both
       modes**, plus self-revocation (see Log 2026-12-01)
-- [ ] Discoverability from the old npub alone (hearth D006's
-      requirement): a reader holding only the old key must find and
-      check the revoke/migrate chain to the current key
-- [ ] Name the actual claim type and its `claim_value` shape
-      (old pubkey, optional new pubkey, revocation reason/timestamp)
-- [ ] Decide self-revocation's claim shape (simpler, no quorum)
-      alongside the guardian-authorized one, since both are real cases
-- [ ] Specify exactly how `internal/trust`'s graph walk must change to
-      stop weighting a revoked attester's claims, and pick
-      from-revocation-onward vs. entirely (operator left this to us)
+- [x] Discoverability from the old npub alone — every claim has the
+      old key as subject (D002)
+- [x] Claim types and `claim_value` shapes — `key_revoke`,
+      `key_successor` (D002)
+- [x] Self-revocation alongside the guardian quorum — one claim type,
+      distinguished by author (D002)
+- [x] Ordering and conflicts — NIP-03 OTS block heights, 2016-block
+      challenge window, conflicts fail closed (D002)
+- [x] `internal/trust` changes — revoked attester's claims dropped
+      entirely unless OTS-proven earlier; incoming weight transfers to
+      a final successor (D002)
+- [ ] Operator review of D002 before hearth is told it's settled
 
-### Build (deferred, not started)
-- [ ] Implement the resolved design in `internal/recovery` (or a new
-      package, depending on how Design resolves)
+### Build (after D002 review)
+- [ ] Pick and vet an OTS library (D002 open question)
+- [ ] `internal/revocation`: claim builders/parsers, the reader
+      procedure (`Resolve(K) → active|revoked|pending|contested|final`)
+- [ ] `persona revoke` / `persona migrate` / `persona resolve NPUB`
+      in the app, publishing NIP-03 proofs alongside
+- [ ] The app watches for claims about its own key and alerts —
+      the owner's only defence inside the window
 - [ ] Update `internal/trust` to honor revocation
 - [ ] Real interop test, same discipline as every other claim type:
       publish a real revocation to a real relay, confirm a fresh
@@ -150,3 +157,14 @@ which is exactly the attack surface to work through, and must be
 stated honestly per CLAUDE.md, not designed around in prose). Status
 stays PLANNING until the design is written; implementation will land
 in the installed app ([[A019]]) and `internal/trust`.
+
+2026-12-01 (later) — **Design written as [[D002]].** Main finding:
+`created_at` is signer-chosen, so a thief holding the old key can
+backdate. That breaks both "first successor wins" and "drop claims
+from the revocation onward". Ordering therefore uses NIP-03
+OpenTimestamps block heights, with a 2016-block challenge window.
+Revocation is immediate and permanent. Rival successors fail closed:
+nobody inherits. A thief re-designating guardians gains nothing the
+stolen key didn't already give. Residual risk, stated in D002: an
+owner who doesn't notice within the window loses the identity to the
+thief. Waiting on operator review.

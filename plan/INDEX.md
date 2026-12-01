@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-01 14:00:27 UTC*
+*Last updated: 2026-12-01 14:07:47 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -27,6 +27,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | ID | Title | Status | Project | Doc |
 | --- | --- | --- | --- | --- |
 | [D001](designs/D001-persona-attestation-recovery-protocol.md) | Persona identity protocol — Nostr-based keys, peer attestation, social recovery | DONE | P001 | (link if applicable) |
+| [D002](designs/D002-key-revocation-and-migration.md) | Key revocation and migration — self-revocation, guardian-quorum migration, a chain any reader can follow from the old npub | PLANNING | P001 | (link if applicable) |
 
 ---
 
@@ -50,7 +51,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [A014](actions/A014-public-live-signer-test-page.md) | Public live NIP-07 signer test page | DONE | D001 | TBD |
 | [A015](actions/A015-web-attestation-publisher.md) | Web-based attestation publisher (NIP-07, not extension-specific) | DONE | D001 | TBD |
 | [A016](actions/A016-pre-public-release-sensitive-info-audit.md) | Pre-public-release sensitive-information audit | DONE | D001 | TBD |
-| [A017](actions/A017-identity-key-revocation.md) | Identity key revocation (stolen-key gap) | PLANNING | D001 | TBD |
+| [A017](actions/A017-identity-key-revocation.md) | Identity key revocation (stolen-key gap) | PLANNING | D002 | TBD |
 | [A018](actions/A018-recovery-extension-integration.md) | Guardian recovery — extension/page integration | IN_PROGRESS | D001 | TBD |
 | [A019](actions/A019-installable-persona-app.md) | Installable persona app (CLI + local UI) distributed through hearth | IN_PROGRESS | D001 | TBD |
 | [A020](actions/A020-extension-app-signing-bridge.md) | Extension ↔ installed app signing bridge (one key, not two) | PLANNING | D001 | TBD |

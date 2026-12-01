@@ -1,0 +1,611 @@
+// Package webui is persona's local web UI (A019 stage 3): `persona ui`,
+// and plain `persona` from hearth's shortcut. It shows your identity,
+// your recent signed events, publishes events, and watches for
+// revocation claims about your keys (D002) on a timer.
+//
+// The security model is notevault's (its internal/webui), since a web
+// server on localhost can be reached by every process on the machine,
+// and by websites through DNS rebinding and cross-site requests. Every
+// request goes through one gate (Server.ServeHTTP):
+//
+//   - the Host header must be the server's own loopback address, which
+//     stops DNS rebinding;
+//   - a session cookie is needed, and the only way to get one is the
+//     one-time launch link the app prints or opens, or a fresh one from
+//     `persona open` (owner.go); the token in it dies on first use; the
+//     cookie is HttpOnly and SameSite=Strict;
+//   - requests that change anything are POSTs that must carry the
+//     page's own Origin and an X-Persona header, which a cross-site form
+//     or image can't send;
+//   - every response has a strict Content-Security-Policy (no inline
+//     script, nothing from elsewhere) and Cache-Control: no-store.
+//
+// The key unlocks with its passphrase, lives in this process's memory
+// only while unlocked, and locks again after Idle without requests.
+// Nothing here ever returns the private key.
+package webui
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/nbd-wtf/go-nostr"
+
+	"github.com/lnd3/persona/internal/identity"
+	"github.com/lnd3/persona/internal/keystore"
+	"github.com/lnd3/persona/internal/relays"
+	"github.com/lnd3/persona/internal/revocation"
+	"github.com/lnd3/persona/internal/watch"
+)
+
+//go:embed static
+var static embed.FS
+
+const (
+	cookieName   = "persona_session"
+	headerName   = "X-Persona"
+	maxBody      = 64 << 10
+	minPassBytes = 8
+	csp          = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
+		"form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
+)
+
+// Config is what the server works on.
+type Config struct {
+	Keystore   keystore.FileStore
+	Relays     []string
+	Version    string
+	Idle       time.Duration // lock after this long without a request
+	WatchEvery time.Duration // how often to check for revocation claims
+	Timeout    time.Duration // network timeout for one relay operation
+	// Source is where revocation claims are read (relays by default;
+	// tests swap it).
+	Source watch.Source
+	// OnAlert is called when a check finds alerts it hadn't reported
+	// before in this run: the tray notifies and changes its tooltip.
+	OnAlert func(watch.Report)
+	Now     func() time.Time
+}
+
+// Server is one running web UI.
+type Server struct {
+	cfg    Config
+	addr   string
+	static http.Handler
+
+	// OnQuit stops the process for `persona quit`; nil refuses quit.
+	OnQuit func()
+
+	mu       sync.Mutex
+	launch   string // one-time launch token; empty once used
+	ownerKey string // what `persona open|quit` must show; see owner.go
+	sessions map[string]bool
+	key      *keystore.Record // unlocked key, nil when locked
+	active   time.Time
+	report   *watch.Report
+	watchErr string
+	notified []string // alert event ids last reported through OnAlert
+	checking bool
+}
+
+// New makes a server for addr (127.0.0.1:port) and returns it with the
+// launch URL to open.
+func New(cfg Config, addr string) (*Server, string, error) {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.Idle == 0 {
+		cfg.Idle = 5 * time.Minute
+	}
+	if cfg.WatchEvery == 0 {
+		cfg.WatchEvery = time.Hour
+	}
+	if cfg.Timeout == 0 {
+		cfg.Timeout = 20 * time.Second
+	}
+	if len(cfg.Relays) == 0 {
+		cfg.Relays = relays.Default
+	}
+	if cfg.Source == nil {
+		cfg.Source = revocation.RelaySource{URLs: cfg.Relays}
+	}
+	tok, err := token()
+	if err != nil {
+		return nil, "", err
+	}
+	sub, _ := fs.Sub(static, "static")
+	s := &Server{cfg: cfg, addr: addr, static: http.FileServerFS(sub), launch: tok, sessions: map[string]bool{}}
+	return s, s.link(tok), nil
+}
+
+func (s *Server) link(tok string) string { return "http://" + s.addr + "/launch?t=" + tok }
+
+func token() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// FreshLink makes a new one-time launch link, voiding any unused one.
+func (s *Server) FreshLink() (string, error) {
+	tok, err := token()
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	s.launch = tok
+	s.mu.Unlock()
+	return s.link(tok), nil
+}
+
+// Lock forgets the unlocked key.
+func (s *Server) Lock() {
+	s.mu.Lock()
+	s.key = nil
+	s.mu.Unlock()
+}
+
+// LockIfIdle locks when nothing has been asked for in cfg.Idle.
+func (s *Server) LockIfIdle() {
+	s.mu.Lock()
+	if s.key != nil && s.cfg.Now().Sub(s.active) >= s.cfg.Idle {
+		s.key = nil
+	}
+	s.mu.Unlock()
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", csp)
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	if r.Host != s.addr {
+		http.Error(w, "wrong host", http.StatusForbidden)
+		return
+	}
+	switch r.URL.Path {
+	case "/launch":
+		s.handleLaunch(w, r)
+		return
+	case "/owner/open":
+		s.handleOwnerOpen(w, r)
+		return
+	case "/owner/ping":
+		s.handleOwnerPing(w, r)
+		return
+	case "/owner/quit":
+		s.handleOwnerQuit(w, r)
+		return
+	}
+	if !s.hasSession(r) {
+		http.Error(w, "Open persona from its own link: run `persona open`, or use the tray icon.", http.StatusForbidden)
+		return
+	}
+	if r.Method == http.MethodPost {
+		if r.Header.Get("Origin") != "http://"+s.addr || r.Header.Get(headerName) != "1" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	}
+	s.mu.Lock()
+	s.active = s.cfg.Now()
+	s.mu.Unlock()
+	switch {
+	case r.URL.Path == "/api/state" && r.Method == http.MethodGet:
+		s.handleState(w, r)
+	case r.URL.Path == "/api/events" && r.Method == http.MethodGet:
+		s.handleEvents(w, r)
+	case r.URL.Path == "/api/create" && r.Method == http.MethodPost:
+		s.handleCreate(w, r)
+	case r.URL.Path == "/api/unlock" && r.Method == http.MethodPost:
+		s.handleUnlock(w, r)
+	case r.URL.Path == "/api/lock" && r.Method == http.MethodPost:
+		s.Lock()
+		w.WriteHeader(http.StatusNoContent)
+	case r.URL.Path == "/api/check" && r.Method == http.MethodPost:
+		s.Check(r.Context())
+		s.handleState(w, r)
+	case r.URL.Path == "/api/publish" && r.Method == http.MethodPost:
+		s.handlePublish(w, r)
+	case strings.HasPrefix(r.URL.Path, "/api/"):
+		http.Error(w, "not found", http.StatusNotFound)
+	case r.Method == http.MethodGet:
+		s.static.ServeHTTP(w, r)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
+	t := r.URL.Query().Get("t")
+	s.mu.Lock()
+	ok := s.launch != "" && subtle.ConstantTimeCompare([]byte(t), []byte(s.launch)) == 1
+	if ok {
+		s.launch = ""
+	}
+	s.mu.Unlock()
+	if !ok {
+		http.Error(w, "This link has been used or replaced. Run `persona open` for a new one.", http.StatusForbidden)
+		return
+	}
+	sess, err := token()
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	s.mu.Lock()
+	s.sessions[sess] = true
+	s.mu.Unlock()
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: sess, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) hasSession(r *http.Request) bool {
+	c, err := r.Cookie(cookieName)
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessions[c.Value]
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+}
+
+func fail(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+func readJSON(r *http.Request, v any) error {
+	b, err := io.ReadAll(r.Body)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
+}
+
+type stateResp struct {
+	Version    string      `json:"version"`
+	Keystore   string      `json:"keystore"`
+	Exists     bool        `json:"exists"`
+	Unlocked   bool        `json:"unlocked"`
+	Npub       string      `json:"npub,omitempty"`
+	Generation uint64      `json:"generation,omitempty"`
+	Created    string      `json:"created,omitempty"`
+	Watched    []string    `json:"watched"` // npubs
+	Report     *reportView `json:"report,omitempty"`
+	WatchErr   string      `json:"watch_error,omitempty"`
+	Checking   bool        `json:"checking"`
+	EveryMin   int         `json:"watch_every_minutes"`
+	IdleMin    int         `json:"idle_minutes"`
+	Relays     []string    `json:"relays"`
+	Advice     []string    `json:"advice,omitempty"`
+}
+
+type reportView struct {
+	Checked  string        `json:"checked"`
+	Alerts   int           `json:"alerts"`
+	Findings []findingView `json:"findings"`
+}
+
+type findingView struct {
+	Key       string `json:"key"`
+	ClaimType string `json:"claim_type"`
+	Attester  string `json:"attester"`
+	Value     string `json:"value"`
+	EventID   string `json:"event_id"`
+	Mine      bool   `json:"mine"`
+}
+
+func npub(hex string) string {
+	if n, err := nostrNpub(hex); err == nil {
+		return n
+	}
+	return hex
+}
+
+// ContestAdvice is what to do about an alert; the CLI prints the same.
+var ContestAdvice = []string{
+	"Contest inside the 2016-block (~2 week) window, or the other side's succession becomes final.",
+	"With the old key (or its archive): persona revoke --successor <a key you hold> --publish, then from that key: persona successor accept --old <old npub> --publish.",
+	"Or have your guardians each run: persona guardian revoke --owner <old npub> ...",
+	"A contested succession gives the identity to nobody; you then rebuild from re-attestation.",
+}
+
+func (s *Server) state() stateResp {
+	keys, _ := watch.Keys(s.cfg.Keystore.Path)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := stateResp{Version: s.cfg.Version, Keystore: s.cfg.Keystore.Path, Exists: s.cfg.Keystore.Exists(),
+		Unlocked: s.key != nil, WatchErr: s.watchErr, Checking: s.checking, Relays: s.cfg.Relays,
+		EveryMin: int(s.cfg.WatchEvery / time.Minute), IdleMin: int(s.cfg.Idle / time.Minute), Watched: []string{}}
+	for _, k := range keys {
+		st.Watched = append(st.Watched, npub(k))
+	}
+	if s.key != nil {
+		st.Npub = npub(s.key.Persona.PublicKey)
+		st.Generation = s.key.Generation
+		st.Created = s.key.Created.UTC().Format(time.RFC3339)
+	} else if cur := watch.Current(s.cfg.Keystore.Path); cur != "" {
+		st.Npub = npub(cur) // the key last unlocked; shown while locked
+	}
+	if rep := s.report; rep != nil {
+		v := &reportView{Checked: rep.Checked.UTC().Format(time.RFC3339), Alerts: rep.Alerts(), Findings: []findingView{}}
+		for _, f := range rep.Findings {
+			v.Findings = append(v.Findings, findingView{Key: npub(f.Key), ClaimType: f.ClaimType,
+				Attester: npub(f.Attester), Value: f.Value, EventID: f.EventID, Mine: f.Mine})
+		}
+		st.Report = v
+		if v.Alerts > 0 {
+			st.Advice = ContestAdvice
+		}
+	}
+	return st
+}
+
+func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.state())
+}
+
+func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if len(req.Passphrase) < minPassBytes {
+		fail(w, http.StatusBadRequest, "use a passphrase of at least 8 characters")
+		return
+	}
+	if s.cfg.Keystore.Exists() {
+		fail(w, http.StatusConflict, "a key already exists in "+s.cfg.Keystore.Path)
+		return
+	}
+	p, err := identity.New()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	rec := keystore.NewRecord(p)
+	if err := s.cfg.Keystore.Create([]byte(req.Passphrase), rec); err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = watch.SaveKeys(s.cfg.Keystore.Path, p.PublicKey)
+	s.mu.Lock()
+	s.key = &rec
+	s.mu.Unlock()
+	s.handleState(w, r)
+}
+
+func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	rec, err := s.cfg.Keystore.Unlock([]byte(req.Passphrase))
+	if errors.Is(err, keystore.ErrNotFound) {
+		fail(w, http.StatusNotFound, "no key yet")
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusForbidden, "wrong passphrase")
+		return
+	}
+	keys := []string{rec.Persona.PublicKey}
+	// Archived generations (left by `persona migrate`) are watched too:
+	// right after a migration the old key is the one at risk.
+	archives, _ := filepath.Glob(s.cfg.Keystore.Path + ".gen*")
+	for _, f := range archives {
+		if old, err := (keystore.FileStore{Path: f}).Unlock([]byte(req.Passphrase)); err == nil {
+			keys = append(keys, old.Persona.PublicKey)
+		}
+	}
+	_ = watch.SaveKeys(s.cfg.Keystore.Path, keys[0], keys[1:]...)
+	s.mu.Lock()
+	s.key = &rec
+	s.mu.Unlock()
+	s.handleState(w, r)
+}
+
+type eventView struct {
+	ID        string     `json:"id"`
+	Kind      int        `json:"kind"`
+	CreatedAt int64      `json:"created_at"`
+	Content   string     `json:"content"`
+	Tags      nostr.Tags `json:"tags"`
+}
+
+// handleEvents lists the newest key's recent events from the relays.
+// Only events that verify and are really by that key are shown
+// (relays.Fetch checks both).
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	pk := s.currentKey()
+	if pk == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"events": []eventView{}})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.Timeout)
+	defer cancel()
+	got, err := relays.Fetch(ctx, nostr.Filter{Authors: []string{pk}, Limit: 30}, s.cfg.Relays)
+	if err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	out := []eventView{}
+	for _, e := range got.Events {
+		c := e.Content
+		if len(c) > 2000 {
+			c = c[:2000] + "…"
+		}
+		out = append(out, eventView{ID: e.ID, Kind: e.Kind, CreatedAt: int64(e.CreatedAt), Content: c, Tags: e.Tags})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": out, "rejected": got.Rejected})
+}
+
+// currentKey is the unlocked key, or else the newest one watched.
+func (s *Server) currentKey() string {
+	s.mu.Lock()
+	if s.key != nil {
+		pk := s.key.Persona.PublicKey
+		s.mu.Unlock()
+		return pk
+	}
+	s.mu.Unlock()
+	return watch.Current(s.cfg.Keystore.Path)
+}
+
+type relayResult struct {
+	Relay string `json:"relay"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
+// handlePublish signs an unsigned event with the unlocked key, or takes
+// an already-signed one as it is, and publishes it.
+func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Event json.RawMessage `json:"event"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	evt := &nostr.Event{}
+	if err := json.Unmarshal(req.Event, evt); err != nil {
+		fail(w, http.StatusBadRequest, "the event isn't valid JSON: "+err.Error())
+		return
+	}
+	if evt.Kind < 0 || evt.Kind > 65535 {
+		fail(w, http.StatusBadRequest, "kind out of range")
+		return
+	}
+	if evt.Sig == "" {
+		s.mu.Lock()
+		key := s.key
+		s.mu.Unlock()
+		if key == nil {
+			fail(w, http.StatusForbidden, "unlock your key to sign")
+			return
+		}
+		if evt.CreatedAt == 0 {
+			evt.CreatedAt = nostr.Now()
+		}
+		if evt.Tags == nil {
+			evt.Tags = nostr.Tags{}
+		}
+		evt.ID = ""
+		if err := evt.Sign(key.Persona.PrivateKey); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	} else if err := relays.Check(evt); err != nil {
+		fail(w, http.StatusBadRequest, "the event's signature doesn't verify: "+err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.Timeout)
+	defer cancel()
+	res, err := relays.Publish(ctx, evt, s.cfg.Relays)
+	if err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	out := []relayResult{}
+	for _, x := range res {
+		rr := relayResult{Relay: x.Relay, OK: x.Err == nil}
+		if x.Err != nil {
+			rr.Error = x.Err.Error()
+		}
+		out = append(out, rr)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"event": evt, "results": out})
+}
+
+// Check looks for revocation claims about the watched keys now. A
+// check already running is joined rather than doubled.
+func (s *Server) Check(ctx context.Context) {
+	s.mu.Lock()
+	if s.checking {
+		s.mu.Unlock()
+		return
+	}
+	s.checking = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.checking = false
+		s.mu.Unlock()
+	}()
+
+	keys, err := watch.Keys(s.cfg.Keystore.Path)
+	if err == nil && len(keys) == 0 {
+		return // nothing to watch until a key exists and has been unlocked once
+	}
+	var rep watch.Report
+	if err == nil {
+		c, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+		rep, err = watch.Check(c, s.cfg.Source, keys, s.cfg.Now())
+		cancel()
+	}
+	s.mu.Lock()
+	if err != nil {
+		s.watchErr = err.Error()
+		s.mu.Unlock()
+		return
+	}
+	s.watchErr = ""
+	s.report = &rep
+	ids := rep.AlertIDs()
+	fresh := len(ids) > 0 && !slices.Equal(ids, s.notified)
+	if len(ids) > 0 {
+		s.notified = ids
+	}
+	s.mu.Unlock()
+	if fresh && s.cfg.OnAlert != nil {
+		s.cfg.OnAlert(rep)
+	}
+}
+
+// WatchLoop checks once shortly after start and then every
+// cfg.WatchEvery, until ctx ends.
+func (s *Server) WatchLoop(ctx context.Context) {
+	t := time.NewTimer(5 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.Check(ctx)
+			t.Reset(s.cfg.WatchEvery)
+		}
+	}
+}

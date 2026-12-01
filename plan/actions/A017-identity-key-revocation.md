@@ -123,7 +123,9 @@ old key still working.
 - [ ] Finish the real OTS loop: `ots upgrade` the test migration's
       stamps once confirmed (hours), confirm the published NIP-03
       proof verifies and `resolve` shows a proven height
-- [ ] Persistent alerting (tray/notifications) — with A019 stage 3
+- [x] Persistent alerting (tray/notifications) — built with A019
+      stage 3: the running app checks hourly (`internal/watch`) and
+      notifies once per new set of claims
 - [ ] Update `internal/trust` to honor revocation
 - [ ] Real interop test, same discipline as every other claim type:
       publish a real revocation to a real relay, confirm a fresh
@@ -189,3 +191,10 @@ stops at the first positional; `watch` originally only watched the
 current key and gave the wrong contest instructions. Left: the OTS
 upgrade → NIP-03 publish → verified-height loop needs real Bitcoin
 confirmation (hours).
+
+2026-12-01 (later) — Persistent alerting built with [[A019]] stage 3.
+`watch`'s logic moved to `internal/watch`, shared by the CLI and the
+app's timer. The timer needs only public keys: the keystore's
+directory now holds `watch.json` (current key + every archived
+generation), refreshed on every unlock. A stale list errs toward
+alerting. Checked live against the real thief scenario on nos.lol.

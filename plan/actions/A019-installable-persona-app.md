@@ -45,6 +45,16 @@ A018's old Option A/B fork.
   sign and publish an arbitrary event kind with given tags/content,
   plus verify it. `publish` takes the event as JSON, not a hearth-
   specific schema.
+- **The UI copies notevault's security gate** rather than inventing
+  one: Host check against DNS rebinding, a one-time launch link that
+  becomes an HttpOnly SameSite=Strict cookie, POSTs need the page's
+  Origin plus an `X-Persona` header, strict CSP, no-store. `persona
+  open|quit` authenticate with a key in `ui.json` (0600) next to the
+  keystore. Fixed address `127.0.0.1:8097` (cindertunnel 8089,
+  notevault 8095).
+- **Importing an nsec stays CLI-only** (`persona init --import`); the
+  page can only create a new key. A private key pasted into a web
+  form is one more place it could leak from.
 - **Out of scope here:** revocation (A017), extension bridge (A020),
   guardian share flows (A018), L402 paid channels (Lightning paused by
   the user 2026-12-01).
@@ -93,15 +103,24 @@ A018's old Option A/B fork.
 - [x] Cross-builds: `build/build.sh`, hearth's nine platforms
       (linux amd64/arm64/arm/386, darwin amd64/arm64, windows
       amd64/arm64/386), CGO off, reproducible
-- [x] `release.json` (product, version, commit, bin, files, summary).
-      **No `desktop` block yet** — added with stage 3's UI; a
-      shortcut to a CLI would open nothing. Icon likewise.
+- [x] `release.json` (product, version, commit, bin, files, summary);
+      `desktop` block and icon added in stage 3
 - [ ] Tag `v0.1.0` and hand `out/persona-v0.1.0` to the user for
       `hearth catalog publish` (the user tags and signs)
 
 ### Stage 3: local UI
-- [ ] Loopback-only web UI: identity, recent signed events, publish
-- [ ] Tray icon / shortcut launch, as the hearth apps do
+- [x] Loopback-only web UI (`internal/webui`, `persona ui`): identity,
+      create key, unlock/lock (idle lock 5 min), recent signed events,
+      publish, revocation watch with alerts and contest advice
+- [x] Tray icon / shortcut launch, as the hearth apps do
+      (`internal/tray`, ported from notevault): plain `persona` opens
+      or starts the app, `--tray` at login, `open`, `quit`
+- [x] Periodic revocation watch with desktop notifications ([[A017]])
+- [x] Icon (`build/icon`) and the `desktop` block in `release.json`;
+      windowless Windows exe with icon and version resources
+- [ ] See the tray and a notification on a real desktop (Windows,
+      macOS, a Linux desktop with a StatusNotifier host). Only
+      cross-compiled so far; WSL has no tray host
 
 ## Log
 
@@ -140,3 +159,41 @@ catalog — the hearth repo itself untouched) accepted and signed a
 copy relabelled v0.1-style, with no platforms missing. Not yet done:
 an install through a real hearth client, and the real tag + publish,
 which are the user's.
+
+2026-12-01 (later again) — **Stage 3 built.** New `internal/webui`
+(server, owner endpoints, static page that only ever uses
+`textContent` for relay data), `internal/tray` (notevault's, with a
+"Check for revocation claims" item, `SetTooltip` and `Notify`: D-Bus
+on Linux, osascript on macOS, a message box on Windows),
+`internal/watch` (shared with the CLI), `cmd/persona/ui.go`, ported
+`console_windows.go`/`browse.go`, and `build/icon` (indigo square with
+a white figure; PNGs, ICO, Windows `.syso` resources). `build.sh` now
+builds the Windows exe windowless (`-H=windowsgui`), puts `icon.png`
+in the Linux/macOS archives, and writes the `desktop` block (shortcut,
+login ask with `--tray`, quit-command `quit`).
+
+Verified:
+- **Tests:** gate tests (foreign Host, no session, launch-token reuse,
+  foreign Origin, missing header, owner key with an Origin), key
+  lifecycle, idle lock, publish refusals, alert-once-per-new-set.
+  Three gate rules were mutation-checked (each mutation was caught).
+- **Builds:** two snapshot builds byte-identical; all nine targets
+  build; the Windows exe is PE GUI and carries the icon/version
+  resources.
+- **hearth:** its own `catalog.AddRelease`, from a throwaway
+  `git archive` of hearth HEAD `d4e6925` in the scratchpad, accepted
+  and signed the release with the desktop block intact.
+- **Live, real binary:** against a copy of A017's test keystore. The
+  gate refused a request with no session and a reused launch link.
+  Unlock also picked up the archived generation into the watch list.
+  "Check now" against nos.lol flagged exactly the thief's two claims
+  and marked the owner's two as theirs. The alert hook fired. Publish
+  through the page reached nos.lol, and recent events came back
+  verified. `--tray` saw the running copy. `open` and `quit` worked,
+  and quit removed `ui.json`.
+
+Finding: `relay.primal.net` timed out on publish again (second time).
+
+Not verified: the tray and notifications on a real desktop. WSL has no
+StatusNotifier host, so the tray was skipped and the alert showed only
+in the page and the log.

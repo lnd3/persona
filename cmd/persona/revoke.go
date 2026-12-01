@@ -16,11 +16,11 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
-	"github.com/lnd3/persona/internal/attestation"
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keystore"
 	"github.com/lnd3/persona/internal/ots"
 	"github.com/lnd3/persona/internal/revocation"
+	"github.com/lnd3/persona/internal/watch"
 )
 
 const revocationUsage = `
@@ -245,6 +245,7 @@ func (a *app) cmdMigrate(args []string) error {
 		Created: time.Now().UTC().Truncate(time.Second)}); err != nil {
 		return err
 	}
+	_ = watch.SaveKeys(s.Path, next.PublicKey, cur.Persona.PublicKey)
 	dir, err := a.otsDir(&c)
 	if err != nil {
 		return err
@@ -401,7 +402,6 @@ func (a *app) cmdWatch(args []string) error {
 		return err
 	}
 	watched := []string{cur.Persona.PublicKey}
-	ours := map[string]bool{cur.Persona.PublicKey: true}
 	archives, _ := filepath.Glob(s.Path + ".gen*")
 	for _, f := range archives {
 		r, err := keystore.FileStore{Path: f}.Unlock(pass)
@@ -410,62 +410,48 @@ func (a *app) cmdWatch(args []string) error {
 			continue
 		}
 		watched = append(watched, r.Persona.PublicKey)
-		ours[r.Persona.PublicKey] = true
+	}
+	if err := watch.SaveKeys(s.Path, watched[0], watched[1:]...); err != nil {
+		fmt.Fprintf(a.stderr, "  (couldn't save the watch list for the app: %v)\n", err)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	src := revocation.RelaySource{URLs: c.relayList()}
-	alerts := 0
+	rep, err := watch.Check(ctx, revocation.RelaySource{URLs: c.relayList()}, watched, time.Now())
+	if err != nil {
+		return err
+	}
+	shown := map[string]bool{}
+	for _, f := range rep.Findings {
+		tag := "ALERT"
+		if f.Mine {
+			tag = "yours"
+		}
+		fmt.Fprintf(a.stdout, "[%s] %s about %s, by %s: %s\n", tag, f.ClaimType, npubOf(f.Key), npubOf(f.Attester), f.Value)
+		shown[f.Key] = true
+	}
 	for _, k := range watched {
-		about, err := src.About(ctx, k)
-		if err != nil {
-			return err
+		if !shown[k] {
+			continue
 		}
-		seen := 0
-		for _, e := range about {
-			cl, err := attestation.Verify(e)
-			if err != nil || cl.SubjectKey != k {
-				continue
-			}
-			mine := false
-			switch cl.ClaimType {
-			case revocation.SuccessorClaimType:
-				mine = ours[cl.AttesterKey]
-			case revocation.RevokeClaimType:
-				v, err := revocation.ParseRevoke(cl)
-				if err != nil {
-					continue
-				}
-				mine = v.Successor != "" && ours[v.Successor]
-			default:
-				continue
-			}
-			seen++
-			tag := "ALERT"
-			if mine {
-				tag = "yours"
-			} else {
-				alerts++
-			}
-			fmt.Fprintf(a.stdout, "[%s] %s about %s, by %s: %s\n", tag, cl.ClaimType, npubOf(k), npubOf(cl.AttesterKey), cl.ClaimValue)
-		}
-		if seen > 0 {
-			if res, err := a.resolver(&c, *esplora, false).Resolve(ctx, k); err == nil {
-				a.printResult(res)
-			}
+		if res, err := a.resolver(&c, *esplora, false).Resolve(ctx, k); err == nil {
+			a.printResult(res)
 		}
 	}
+	alerts := rep.Alerts()
 	if alerts == 0 {
 		fmt.Fprintf(a.stdout, "no unexpected revocation claims about your %d key(s)\n", len(watched))
 		return nil
 	}
-	return fmt.Errorf(`%d revocation claim(s) you didn't make. Contest inside the 2016-block window, or the other side's succession becomes final:
+	return fmt.Errorf(contestAdvice, alerts)
+}
+
+// contestAdvice is what to do about alerts; the UI shows it too.
+const contestAdvice = `%d revocation claim(s) you didn't make. Contest inside the 2016-block window, or the other side's succession becomes final:
   - with the old key (or its archive): persona revoke --successor <a key you hold> --publish
     and from that key: persona successor accept --old <old npub> --publish
   - or have your guardians each run: persona guardian revoke --owner <old npub> ...
-A contested succession gives the identity to nobody; you then rebuild from re-attestation`, alerts)
-}
+A contested succession gives the identity to nobody; you then rebuild from re-attestation`
 
 func (a *app) cmdOTS(args []string) error {
 	if len(args) == 0 {

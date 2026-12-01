@@ -1,6 +1,7 @@
 // Command persona is the installable persona app (plan/actions/A019):
 // it holds a persona key encrypted at rest and signs, publishes,
-// verifies and attests with it from the command line.
+// verifies and attests with it from the command line, and runs a local
+// web UI with a tray icon that watches for revocation claims (ui.go).
 package main
 
 import (
@@ -23,11 +24,14 @@ import (
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keystore"
 	"github.com/lnd3/persona/internal/relays"
+	"github.com/lnd3/persona/internal/tray"
+	"github.com/lnd3/persona/internal/watch"
 )
 
 const usage = `persona — a keypair-anchored identity, from the command line
 
 Usage:
+  persona help                       this text
   persona init [--import]            create (or import) your key, encrypted under a passphrase
   persona whoami                     print your npub
   persona version                    print the version
@@ -54,12 +58,18 @@ never printed and never leaves this process.
 var version = "dev"
 
 func main() {
+	setupConsole() // before anything reads os.Stdin or writes os.Stdout
 	a := &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr,
 		stdinIsTerminal: term.IsTerminal(int(os.Stdin.Fd())),
 		readPassword:    func() ([]byte, error) { return term.ReadPassword(int(os.Stdin.Fd())) },
 		getenv:          os.Getenv, workFactor: keystore.DefaultWorkFactor}
 	if err := a.run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "persona:", err)
+		if len(os.Args) == 1 || (len(os.Args) == 2 && os.Args[1] == "--tray") {
+			// Started from a shortcut or at login: the console, if any,
+			// closes with the process, so say it where it can be seen.
+			tray.Alert("persona couldn't start", err.Error())
+		}
 		os.Exit(1)
 	}
 }
@@ -83,12 +93,23 @@ func (a *app) in() *bufio.Reader {
 }
 
 func (a *app) run(args []string) error {
-	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprint(a.stdout, usage+revocationUsage)
+	if len(args) == 0 {
+		return a.launch(false)
+	}
+	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Fprint(a.stdout, usage+revocationUsage+uiUsage)
 		return nil
 	}
 	cmd, rest := args[0], args[1:]
 	switch cmd {
+	case "--tray":
+		return a.launch(true)
+	case "ui", "serve":
+		return a.cmdUI(rest)
+	case "open":
+		return a.cmdOpen(rest)
+	case "quit":
+		return a.cmdQuit(rest)
 	case "version", "--version":
 		fmt.Fprintln(a.stdout, "persona", version)
 		return nil
@@ -210,6 +231,9 @@ func (a *app) unlock(c *common, stdinBusy bool) (identity.Persona, error) {
 	}
 	defer clear(pass)
 	rec, err := s.Unlock(pass)
+	if err == nil {
+		_ = watch.SaveKeys(s.Path, rec.Persona.PublicKey)
+	}
 	return rec.Persona, err
 }
 
@@ -262,6 +286,7 @@ func (a *app) cmdInit(args []string) error {
 	if err := s.Create(pass, keystore.NewRecord(p)); err != nil {
 		return err
 	}
+	_ = watch.SaveKeys(s.Path, p.PublicKey)
 	npub, _ := p.Npub()
 	fmt.Fprintf(a.stderr, "Key stored, encrypted, in %s\n", s.Path)
 	fmt.Fprintln(a.stdout, npub)

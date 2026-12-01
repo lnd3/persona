@@ -19,8 +19,14 @@
 # tar/gzip with fixed order, owners and mtimes. The same commit
 # rebuilds to the same bytes with the same Go version.
 #
-# No "desktop" block yet: persona is command-line only until A019's
-# stage 3 local UI exists; a shortcut to a CLI would open nothing.
+# The desktop block (hearth D003) asks for a shortcut (plain `persona`
+# opens the local UI), an optional start at login in the tray, and a
+# clean quit before updates. Linux and macOS archives carry icon.png
+# (build/icon.png, drawn by build/icon) for the launcher; Windows takes
+# the icon from the exe's resources (cmd/persona/rsrc_windows_*.syso).
+# The Windows exe is windowless (-H=windowsgui), as hearth asked of
+# notevault (2026-11-29); cmd/persona/console_windows.go reattaches a
+# terminal when there is one.
 set -euo pipefail
 
 snapshot=0 out=
@@ -76,12 +82,20 @@ for p in "${platforms[@]}"; do
   env=(GOOS=$goos GOARCH=$goarch CGO_ENABLED=0)
   [ $goarch = arm ] && env+=(GOARM=6) # Raspberry Pi Zero/1 and up, as notevault's arm1176 target
   mkdir -p "$work/$p"
-  env "${env[@]}" go build -trimpath -buildvcs=false \
-    -ldflags "-s -w -buildid= -X main.version=$version" -o "$work/$p/$exe" ./cmd/persona
-  touch -d "@$SOURCE_DATE_EPOCH" "$work/$p/$exe"
+  ldflags="-s -w -buildid= -X main.version=$version"
+  [ $goos = windows ] && ldflags="$ldflags -H=windowsgui"
+  env "${env[@]}" go build -trimpath -buildvcs=false -ldflags "$ldflags" -o "$work/$p/$exe" ./cmd/persona
+  members=("$exe")
+  chmod 0755 "$work/$p/$exe"
+  if [ $goos != windows ]; then
+    cp build/icon.png "$work/$p/icon.png"
+    chmod 0644 "$work/$p/icon.png"
+    members+=(icon.png)
+  fi
+  touch -d "@$SOURCE_DATE_EPOCH" "${members[@]/#/$work/$p/}"
   name=$product-$p.tar.gz
-  tar -C "$work/$p" --sort=name --owner=0 --group=0 --numeric-owner --mode=0755 \
-      --mtime="@$SOURCE_DATE_EPOCH" --format=gnu -cf - "$exe" | gzip -n -9 > "$out/$name"
+  tar -C "$work/$p" --sort=name --owner=0 --group=0 --numeric-owner \
+      --mtime="@$SOURCE_DATE_EPOCH" --format=gnu -cf - "${members[@]}" | gzip -n -9 > "$out/$name"
   files+=("$p" "$name")
   echo "built $p" >&2
 done
@@ -94,7 +108,8 @@ done
     printf '    {"platform": "%s", "name": "%s"}%s\n' "${files[i]}" "${files[i+1]}" "$sep"
   done
   printf '  ],\n'
-  printf '  "summary": "Your own keypair identity: sign, publish and verify Nostr events and attestations, with the key encrypted on your device."\n'
+  printf '  "summary": "Your own keypair identity: sign, publish and verify Nostr events and attestations, with the key encrypted on your device. Watches for anyone else revoking your key.",\n'
+  printf '  "desktop": {"name": "persona", "publisher": "cinderapps", "shortcut": true, "login": "ask", "restart": "quit-command", "quit": ["quit"], "login_args": ["--tray"], "icon": "icon.png"}\n'
   printf '}\n'
 } > "$out/release.json"
 echo "wrote $out/release.json ($version)" >&2

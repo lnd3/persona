@@ -179,7 +179,8 @@
       exist and already work in production.
     </p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="/try-signer">Try it live</a>
+      <a class="btn btn-primary" href="#install">Get the app</a>
+      <a class="btn btn-ghost" href="/try-signer">Try it live</a>
       <a class="btn btn-ghost" href="https://github.com/lnd3/persona">View the code</a>
       <a class="btn btn-ghost" href="#review">Independent review</a>
       <a class="btn btn-ghost" href="#how-it-works">How it works</a>
@@ -189,11 +190,13 @@
 
 <nav class="toc">
   <div class="wrap">
+    <a href="#install">Get the app</a>
     <a href="#why">Why</a>
     <a href="#how-it-works">How it works</a>
     <a href="#trust">Trust model</a>
     <a href="#sybil">Sybil resistance</a>
     <a href="#recovery">Recovery</a>
+    <a href="#revocation">Revocation</a>
     <a href="#escrow">Bitcoin bonding &amp; slashing</a>
     <a href="#payment">Payment / L402</a>
     <a href="#review">Review status</a>
@@ -201,6 +204,57 @@
     <a href="#status">Status</a>
   </div>
 </nav>
+
+<section id="install">
+  <div class="wrap">
+    <div class="kicker">Get the app</div>
+    <h2>Your key, on your computer, encrypted</h2>
+    <p>
+      The persona app makes or imports your key and keeps it encrypted
+      under a passphrase on your own computer. It signs and publishes
+      events and attestations, and while it runs it watches the relays
+      for anyone trying to revoke your key or take over your identity.
+      It opens in your browser, served by the app itself on your own
+      machine and reachable only from it, and it lives in the tray.
+      Everything it does is also a command: <code>persona help</code>
+      lists them.
+    </p>
+    <p>
+      persona installs and updates through hearth, a small installer
+      that checks signatures on everything before it installs it.
+    </p>
+    <h3>Linux and macOS</h3>
+    <pre><code>curl -fsSL https://hearth.cinderapps.org/install.sh | sh
+hearth install persona</code></pre>
+    <h3>Windows (PowerShell)</h3>
+    <pre><code>irm https://hearth.cinderapps.org/install.ps1 | iex
+hearth install persona</code></pre>
+    <p>
+      Then open persona from the Start menu or your applications, or run
+      <code>persona</code>. On Windows 11, look for the tray icon
+      behind the ^ arrow next to the clock. Your key is kept in a
+      <code>persona</code> folder in your user configuration folder
+      (<code>~/.config</code> on Linux, <code>Library/Application
+      Support</code> on macOS, <code>%AppData%</code> on Windows).
+      Updating or removing the program never touches it. Already have
+      a Nostr key? Bring it with <code>persona init --import</code>.
+    </p>
+    <div class="callout">
+      <span class="lbl" style="color:var(--accent)">Builds you can check</span>
+      The builds are reproducible: the same tagged commit rebuilds to
+      the same bytes. Anyone who rebuilds a release can publish a signed
+      <code>build_reproduced</code> attestation saying so with
+      <code>persona attest build</code>, and you weigh those like any
+      other claim, through your own trust graph.
+    </div>
+    <p class="muted">
+      Builds for Linux (64-bit, 32-bit, ARM and Raspberry Pi), Windows
+      (64-bit, 32-bit and ARM) and macOS (Intel and Apple Silicon). The
+      macOS builds and the tray icon haven't been tried on a real Mac
+      or Windows desktop yet.
+    </p>
+  </div>
+</section>
 
 <section id="why">
   <div class="wrap">
@@ -351,6 +405,50 @@
       shares and delivering them — can't be a web page (it needs the
       raw key, which signers never expose to one) and isn't built yet;
       see the status table below.
+    </p>
+  </div>
+</section>
+
+<section id="revocation">
+  <div class="wrap">
+    <div class="kicker">Revocation &amp; migration</div>
+    <h2>A stolen key can be revoked, and the identity moved to a new one</h2>
+    <p>
+      Recovery brings back a <em>lost</em> key. A <em>stolen</em> key
+      needs something else: a way to say "this key is no longer me"
+      and point to its successor. <code>persona migrate</code> makes a
+      new key, then publishes two signed claims: the old key revokes
+      itself and names the new key, and the new key accepts the
+      identity. A threshold of your guardians can do the same if the
+      old key is gone. Both claims name the old key as their subject.
+      Anyone who knows only your old npub can find the whole chain on
+      public relays and follow it to your current key:
+      <code>persona resolve npub…</code>.
+    </p>
+    <p>
+      Revocation takes effect at once. A successor only takes over
+      after a challenge window of 2016 Bitcoin blocks, about two weeks.
+      That window is measured with OpenTimestamps proofs anchored in
+      Bitcoin (NIP-03), not with the event's own timestamp, which a
+      thief could simply backdate. If two different successors appear
+      inside the window, nobody inherits: the identity fails closed
+      rather than going to whoever shouted first.
+    </p>
+    <div class="callout warn">
+      <span class="lbl">The residual risk, stated plainly</span>
+      Someone who steals your key can name their own successor too.
+      If you don't contest within the two-week window, their succession
+      becomes final. That's why the persona app checks the relays every
+      hour while it runs and notifies you of any revocation claim you
+      didn't make, with what to do about it. Contesting doesn't give
+      you the identity back. It denies it to the thief, and you rebuild
+      from your contacts' re-attestations.
+    </div>
+    <p class="muted">
+      Tested on real infrastructure: a migration published to a public
+      relay and timestamped into Bitcoin block 978339. A simulated thief
+      then named a rival successor; the chain resolved to "contested",
+      and the owner's app flagged exactly the thief's two claims.
     </p>
   </div>
 </section>
@@ -510,14 +608,16 @@
       <tr><td>Bonding/slashing protocol layer</td><td><span class="dot dot-done"></span>Done, tested</td></tr>
       <tr><td>Bitcoin escrow scripts &amp; settlement</td><td><span class="dot dot-done"></span>Implemented, tested against a real node</td></tr>
       <tr><td>Real Aperture + Lightning-regtest integration</td><td><span class="dot dot-done"></span>Done — real L402 flow driven end-to-end against real Aperture + lnd regtest nodes</td></tr>
+      <tr><td>Desktop app (CLI + local UI + tray)</td><td><span class="dot dot-done"></span>v0.1.0 — encrypted keystore, sign/publish/verify, attestations, reproducible builds for nine platforms, installed and updated through hearth. <a href="#install">Get it</a></td></tr>
+      <tr><td>Key revocation &amp; migration</td><td><span class="dot dot-done"></span>Done — self- and guardian-quorum revocation, Bitcoin-timestamped two-week challenge window, fail-closed on conflict, trust follows the chain; the app watches for claims you didn't make. <a href="#revocation">How it works</a></td></tr>
       <tr><td>Independent security review (escrow)</td><td><span class="dot dot-review"></span>Review package ready — awaiting a reviewer</td></tr>
       <tr><td>Client-side signer (NIP-07 browser extension)</td><td><span class="dot dot-done"></span>Done — multi-persona, per-origin switching built and verified in a real browser; Firefox parity and store distribution still open. <a href="/try-signer">Try it live</a> · <a href="https://github.com/lnd3/persona/releases">Download (unpacked, Developer mode)</a></td></tr>
       <tr><td>Web-based attestation publisher</td><td><span class="dot dot-done"></span>Done — sign and publish a real attestation with any NIP-07 signer, or look up existing ones about someone. <a href="/attest">Try it live</a></td></tr>
     </table>
     <p class="muted" style="margin-top:16px;">
-      In short: the identity, trust, recovery, payment, Lightning
-      integration, and browser-extension signer layers are all done
-      and tested. The Bitcoin escrow layer is implemented and proven
+      In short: the identity, trust, recovery, revocation, payment,
+      Lightning integration, browser-extension signer and desktop app
+      layers are all done and tested. The Bitcoin escrow layer is implemented and proven
       against a real node, but — by design — not treated as
       mainnet-ready until it clears independent review.
     </p>

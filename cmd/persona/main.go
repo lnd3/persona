@@ -47,7 +47,7 @@ Usage:
 Common flags (after the subcommand):
   --keystore PATH         keystore file (default: $PERSONA_KEYSTORE or <config dir>/persona/keystore.age)
   --passphrase-file PATH  read the passphrase from a file instead of prompting
-  --relay URL             relay to use; repeatable (default: wss://nos.lol, wss://relay.primal.net)
+  --relay URL             relay to use; repeatable (default: wss://nos.lol)
 
 An unsigned event is JSON with at least "kind"; "content", "tags" and
 "created_at" are optional (created_at defaults to now). The key is

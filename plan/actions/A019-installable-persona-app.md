@@ -197,3 +197,9 @@ Finding: `relay.primal.net` timed out on publish again (second time).
 Not verified: the tray and notifications on a real desktop. WSL has no
 StatusNotifier host, so the tray was skipped and the alert showed only
 in the page and the log.
+
+2026-12-01 — **`relay.primal.net` removed from the defaults** at the
+user's request, after it timed out on every publish today. The default
+is now `wss://nos.lol` alone, a single point of failure; `--relay`
+adds others. The A018 recovery page (`site/recovery.html`) still lists
+primal and is unchanged: it's deployed separately.

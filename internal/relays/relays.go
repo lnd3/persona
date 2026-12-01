@@ -16,8 +16,9 @@ import (
 
 // Default is used when the caller names no relays. relay.damus.io is
 // deliberately absent: it caused repeated friction across this
-// project (see A018's Log).
-var Default = []string{"wss://nos.lol", "wss://relay.primal.net"}
+// project (see A018's Log). relay.primal.net was removed by the user
+// (2026-12-01) after it timed out on every publish that day (A019's Log).
+var Default = []string{"wss://nos.lol"}
 
 // Result is one relay's outcome.
 type Result struct {

@@ -5,7 +5,7 @@ status: PLANNING
 design: D001
 project: P001
 created: 2026-10-23
-updated: 2026-10-23
+updated: 2026-12-01
 ---
 
 ## Context
@@ -94,15 +94,19 @@ old key still working.
 - [x] Name the real, easy-to-miss consequence: `A002`'s trust
       computation must also change, not just adding a claim type
 
-### Design (deferred, not started)
-- [ ] Resolve the reconstruct-vs-migrate fork — real design work, not
-      a quick pick
+### Design (unblocked 2026-12-01 — operator decided the fork, see I003)
+- [x] Resolve the reconstruct-vs-migrate fork — **operator: both
+      modes**, plus self-revocation (see Log 2026-12-01)
+- [ ] Discoverability from the old npub alone (hearth D006's
+      requirement): a reader holding only the old key must find and
+      check the revoke/migrate chain to the current key
 - [ ] Name the actual claim type and its `claim_value` shape
       (old pubkey, optional new pubkey, revocation reason/timestamp)
 - [ ] Decide self-revocation's claim shape (simpler, no quorum)
       alongside the guardian-authorized one, since both are real cases
 - [ ] Specify exactly how `internal/trust`'s graph walk must change to
-      stop weighting a revoked attester's claims
+      stop weighting a revoked attester's claims, and pick
+      from-revocation-onward vs. entirely (operator left this to us)
 
 ### Build (deferred, not started)
 - [ ] Implement the resolved design in `internal/recovery` (or a new
@@ -123,3 +127,26 @@ actually needs resolving first, and the easy-to-miss consequence that
 `A002`'s trust computation has to change too, or a revocation claim
 would exist without ever actually being honored by anything. Nothing
 implemented yet — this is scoping only.
+
+2026-12-01 — **Operator decided the fork** (via superplan, [[I003]]):
+**both modes.** `Combine` rebuild stays for plain loss; revoke-and-
+migrate is added for suspected theft, signed by the same
+`recovery_guardian` quorum `ThresholdMet` checks; self-revocation (no
+quorum) is added. `internal/trust` must honour revocation; the
+weighting choice is ours. New external requirement from hearth D006:
+cinderapps' persona key will sign hearth's trust anchors, and hearth
+won't publish them until this design exists, so a reader with only the
+old npub must be able to follow the chain to the current key.
+
+Leading direction to check in the design pass, not yet decided: make
+every revocation/migration claim's subject (`p` tag) the **old** key.
+Self-revocation is then authored by the old key (`authors: old`), and
+quorum migration is N guardian claims tagged `#p: old` naming the new
+key in `claim_value`. A reader with only the old npub queries both
+filters, checks the quorum against the old key's own
+`recovery_guardian` designations (authored by the old key, so not
+forgeable after theft *unless* the thief re-designates guardians —
+which is exactly the attack surface to work through, and must be
+stated honestly per CLAUDE.md, not designed around in prose). Status
+stays PLANNING until the design is written; implementation will land
+in the installed app ([[A019]]) and `internal/trust`.

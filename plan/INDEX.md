@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-10-23 16:26:17 UTC*
+*Last updated: 2026-12-01 13:36:18 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -52,6 +52,8 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [A016](actions/A016-pre-public-release-sensitive-info-audit.md) | Pre-public-release sensitive-information audit | DONE | D001 | TBD |
 | [A017](actions/A017-identity-key-revocation.md) | Identity key revocation (stolen-key gap) | PLANNING | D001 | TBD |
 | [A018](actions/A018-recovery-extension-integration.md) | Guardian recovery — extension/page integration | IN_PROGRESS | D001 | TBD |
+| [A019](actions/A019-installable-persona-app.md) | Installable persona app (CLI + local UI) distributed through hearth | PLANNING | D001 | TBD |
+| [A020](actions/A020-extension-app-signing-bridge.md) | Extension ↔ installed app signing bridge (one key, not two) | PLANNING | D001 | TBD |
 
 ---
 
@@ -60,3 +62,5 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | ID | Title | Status | From | To |
 | --- | --- | --- | --- | --- |
 | [I001](inbox/I001-ephemnet-go-toolchain-security-bump.md) | EphemNet's Go toolchain security bump (1.24 -> 1.26.9) — persona is pinned to the same EOL version | DONE | EphemNet | persona maintainers |
+| [I002](inbox/I002-superplan-todo-installable-app-via-hearth.md) | superplan: build persona as an installable app (CLI + local UI) distributed through hearth; hearth D006 is the first consumer | DONE | superplan | persona maintainers |
+| [I003](inbox/I003-superplan-decision-a017-a018-forks.md) | superplan: operator decided A017 (both modes + self-revocation) and A018 (installed app holds the key and publishes) | DONE | superplan | persona maintainers |

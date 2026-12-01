@@ -5,7 +5,7 @@ status: IN_PROGRESS
 design: D001
 project: P001
 created: 2026-10-23
-updated: 2026-10-23
+updated: 2026-12-01
 ---
 
 ## Context
@@ -103,13 +103,14 @@ architectural consequences for each half.
       exact pattern, no extension changes. **Done 2026-10-23** — see
       Log for real bugs found and fixed along the way, including one
       genuine logic bug in the lookup, not just test-harness issues.
-- [ ] Resolve Option A vs. B (needs the operator's own confirmation)
-- [ ] Extension: "Set up recovery" popup flow — `Split()`,
-      per-guardian NIP-44 encryption, build + sign N `kind: 3301`
-      events
-- [ ] Wire whichever publish path Option A/B resolves to
-- [ ] Guardian-side: detect, decrypt, and persist an incoming share
-      (new storage concern)
+- [x] Resolve Option A vs. B — **superseded 2026-12-01**: operator
+      chose neither; the installed app ([[A019]]) holds the key and
+      publishes (see [[I003]])
+- [ ] App (not extension): "Set up recovery" flow — `Split()`,
+      per-guardian NIP-44 encryption, build + sign + publish N
+      `kind: 3301` events
+- [ ] Guardian-side, in the app: detect, decrypt, and persist an
+      incoming share (new storage concern)
 - [ ] The actual recovery flow: gather threshold-many real shares
       back, run `Combine` — depends on `A017`'s reconstruct-vs-migrate
       resolution for what happens next
@@ -176,3 +177,14 @@ the actual 1-of-2 setup, not a coincidence of the test data anymore.
 `go build/vet/test` clean; prior extension regression tests (multi-
 persona, sign, export) re-run with no regressions. Not yet deployed
 to `bh2`.
+
+2026-12-01 — **Option A/B fork closed as superseded** (operator, via
+superplan [[I003]]). The installed persona app ([[A019]]) holds the
+raw key encrypted at rest and does all relay publishing, `kind: 3301`
+shares included; the extension stays network-free and signs through
+the app ([[A020]]), so A012's custody boundary holds without Option
+B's page-push plumbing. Guardian-side receiving and the recovery
+moment move into the app too. The `/recovery` page half stays as built.
+Remaining tasks now depend on [[A019]] (skeleton), [[A017]] (what
+recovery produces: rebuild or migrate — operator chose both) and
+[[A020]].

@@ -15,9 +15,8 @@ the operator decided A017's and A018's forks. Nothing built yet.
 
 ## Next (superplan's suggested order)
 
-1. **[[A019]] Stage 1 — app skeleton:** age-encrypted keystore,
-   `sign`/`publish`/`verify`, reproduced-build attestation, then hearth
-   `release.json`. This is what hearth D006 needs first.
+1. **[[A019]] Stage 2 — hearth distribution** (stage 1 done
+   2026-12-01: keystore, `sign`/`publish`/`verify`, `attest build`).
 2. **[[A017]] design:** self-revocation + quorum migration claim
    shapes, discoverable from the old npub alone; `internal/trust`
    honouring revocation. hearth won't publish its anchors under
@@ -45,9 +44,9 @@ the operator decided A017's and A018's forks. Nothing built yet.
 
 ---
 
-## Open user calls
+## Decided this session
 
-- Where the persona key lives long-term: the app's own keystore vs. a
-  write-once field in Notenigma's vault (superplan T019) — user's and
-  Notenigma's call. A019 builds its keystore behind an interface so
-  either works.
+- The key lives in several encrypted stores at once (app keystore,
+  notevault vault field, cindertunnel friend backup); each copy carries
+  a generation + date, newest wins. Stage 1's keystore implements the
+  record; export to notevault/cindertunnel needs their sides.

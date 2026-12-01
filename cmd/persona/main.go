@@ -30,6 +30,7 @@ const usage = `persona — a keypair-anchored identity, from the command line
 Usage:
   persona init [--import]            create (or import) your key, encrypted under a passphrase
   persona whoami                     print your npub
+  persona version                    print the version
   persona sign [FILE|-]              sign an event given as JSON; print the signed event
   persona publish [FILE|-]           sign (if unsigned) and publish an event to relays
   persona verify [FILE|-]            check a signed event's id and signature
@@ -48,6 +49,9 @@ An unsigned event is JSON with at least "kind"; "content", "tags" and
 "created_at" are optional (created_at defaults to now). The key is
 never printed and never leaves this process.
 `
+
+// version is set at build time by build/build.sh (-X main.version).
+var version = "dev"
 
 func main() {
 	a := &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr,
@@ -85,6 +89,9 @@ func (a *app) run(args []string) error {
 	}
 	cmd, rest := args[0], args[1:]
 	switch cmd {
+	case "version", "--version":
+		fmt.Fprintln(a.stdout, "persona", version)
+		return nil
 	case "init":
 		return a.cmdInit(rest)
 	case "whoami":

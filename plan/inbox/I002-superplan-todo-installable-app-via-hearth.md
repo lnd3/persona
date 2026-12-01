@@ -18,7 +18,7 @@ line tool + ui, similar to the hearth apps - in which case, it could
 too, be distributed via hearth."
 
 - **Shape:** one Go binary with subcommands plus a loopback web UI
-  (models: notevault/Notenigma, cindertunnel). Keys encrypted at rest
+  (models: notevault, cindertunnel). Keys encrypted at rest
   under a passphrase (age scrypt, as notevault's keystore). Shipped via
   a hearth `release.json` with a `desktop` block, signed with
   `hearth catalog publish`, for Linux/macOS/Windows incl. Pi arm64/arm.
@@ -29,9 +29,9 @@ too, be distributed via hearth."
   (2) read and verify events by npub and kind; (3) attest a reproduced
   build, and say whether the attestation format covers it.
 - **Open on persona's side:** A017 key revocation (hearth D006 waits on
-  it); where the key lives (option: a write-once field in Notenigma's
+  it); where the key lives (option: a write-once field in notevault's
   vault, covered by its SSKR + friend backups, superplan T019 — the
-  user's and Notenigma's call).
+  user's and notevault's call).
 - **Later, not asked now:** paid hearth channels over L402 with the
   licence bound to a persona key and NIP-98-signed downloads
   (superplan T018); signed `hearth report`s as encrypted Nostr DMs.

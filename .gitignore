@@ -2,3 +2,4 @@
 /plan/.plan-server.log
 /deploy/.env
 /.claude/settings.local.json
+/out/

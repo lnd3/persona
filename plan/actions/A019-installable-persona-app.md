@@ -14,7 +14,7 @@ From [[I002]]/[[I003]] (superplan steering, 2026-12-01). The user:
 "persona needs to build a full command line tool + ui, similar to the
 hearth apps". Today the only signer is the NIP-07 extension (A012),
 which serves websites; nothing on the command line or desktop can sign
-with a persona key, so hearth, Notenigma and cindertunnel have no way
+with a persona key, so hearth, notevault and cindertunnel have no way
 in. hearth D006 is the first real consumer: cinderapps' persona key
 publishes hearth's trust anchors.
 
@@ -28,7 +28,7 @@ A018's old Option A/B fork.
   existing `internal/identity`, `internal/attestation`,
   `internal/recovery`, `internal/trust` packages — no second
   implementation of anything. Subcommands plus a loopback-only web UI
-  it serves itself, following notevault (Notenigma) and cindertunnel.
+  it serves itself, following notevault and cindertunnel.
 - **Keys at rest:** encrypted under a passphrase with age's scrypt
   recipient, same as notevault's keystore. Never a plain file; the
   decrypted key lives only in the running process.
@@ -55,7 +55,7 @@ A018's old Option A/B fork.
   older keys" and "it's actually good to store in multiple storages,
   because it can be restored much easier. Especially if we use
   cindertunnel with friend backup"). The app's age keystore, a field in
-  Notenigma's vault (T019) and a cindertunnel friend backup each hold
+  notevault's vault (T019) and a cindertunnel friend backup each hold
   the same encrypted **record**: key + `Generation` counter + `Created`
   date. On restore, the newest record wins (`keystore.Newest`; higher
   generation beats a later date) and older copies are discarded;
@@ -66,7 +66,7 @@ A018's old Option A/B fork.
 
 ## Open questions
 
-- Exporting/importing the encrypted record to Notenigma and
+- Exporting/importing the encrypted record to notevault and
   cindertunnel friend backup — needs those apps' sides; not stage 1.
 - Default relay set for publish/verify (A018's page already moved off
   `relay.damus.io` after repeated friction).
@@ -90,13 +90,14 @@ A018's old Option A/B fork.
 - [x] Real interop test against real relays (`TestRelayRoundTrip`)
 
 ### Stage 2: hearth distribution
-- [ ] Cross-builds: linux/darwin/windows, amd64 + arm64, linux/arm
-      (all seven already compile with CGO off, checked 2026-12-01)
-- [ ] `release.json` with a `desktop` block (shortcut, optional start
-      at login, `icon` PNG for Linux/macOS — hearth ≥ v0.1.14); check
-      hearth's README "Publishing" and notevault's own release.json
-      rather than guessing the shape
-- [ ] Hand to the user for `hearth catalog publish` (the user signs)
+- [x] Cross-builds: `build/build.sh`, hearth's nine platforms
+      (linux amd64/arm64/arm/386, darwin amd64/arm64, windows
+      amd64/arm64/386), CGO off, reproducible
+- [x] `release.json` (product, version, commit, bin, files, summary).
+      **No `desktop` block yet** — added with stage 3's UI; a
+      shortcut to a CLI would open nothing. Icon likewise.
+- [ ] Tag `v0.1.0` and hand `out/persona-v0.1.0` to the user for
+      `hearth catalog publish` (the user tags and signs)
 
 ### Stage 3: local UI
 - [ ] Loopback-only web UI: identity, recent signed events, publish
@@ -125,3 +126,17 @@ in TestRelayRoundTrip) — kept in the defaults since one ok relay is enough, bu
 worth watching. Passphrase input: terminal without echo,
 `--passphrase-file`, or a stdin line; refused clearly when the event
 itself is on stdin. All seven hearth targets compile.
+
+2026-12-01 (later still) — **Stage 2 built.** `build/build.sh`,
+modelled on notevault's but without its zig/cgo machinery (persona has
+no cgo). Same discipline: refuses a dirty tree or a non-vX.Y.Z tag
+unless `--snapshot`, never deletes in OUT, `-trimpath -buildid=`,
+SOURCE_DATE_EPOCH, fixed tar/gzip. Added `persona version` (set by
+`-X main.version`). Verified for real: two snapshot builds were
+byte-identical across all nine archives and release.json; and
+hearth's own `catalog.AddRelease` (run from a throwaway copy of
+hearth's HEAD in the scratchpad, against a throwaway `catalog.Init`
+catalog — the hearth repo itself untouched) accepted and signed a
+copy relabelled v0.1-style, with no platforms missing. Not yet done:
+an install through a real hearth client, and the real tag + publish,
+which are the user's.

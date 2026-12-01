@@ -1,9 +1,9 @@
 // Package keystore keeps a persona's private key on disk, encrypted
 // under a passphrase with age's scrypt mode (filippo.io/age), the same
-// scheme notevault (Notenigma) uses. No new cryptography.
+// scheme notevault uses. No new cryptography.
 //
 // The key may live in more than one store at once (this file and a
-// field in Notenigma's vault, superplan T019 — the user's call,
+// field in notevault's vault, superplan T019 — the user's call,
 // 2026-12-01), always encrypted. Every stored copy is a Record with a
 // Generation counter and a Created date, so when copies disagree the
 // newest generation wins and older ones can be discarded (Newest).

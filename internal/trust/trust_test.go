@@ -129,11 +129,11 @@ func TestScoreExcludesUnreachableAttester(t *testing.T) {
 		t.Fatalf("identity.New: %v", err)
 	}
 
-	trustedEvt, err := attestation.New(trusted, subject.PublicKey, "net.persona.core.skill", "go", "vouches for go skill")
+	trustedEvt, err := attestation.New(trusted, subject.PublicKey, "network.solemn.core.skill", "go", "vouches for go skill")
 	if err != nil {
 		t.Fatalf("attestation.New: %v", err)
 	}
-	strangerEvt, err := attestation.New(stranger, subject.PublicKey, "net.persona.core.skill", "go", "vouches for go skill")
+	strangerEvt, err := attestation.New(stranger, subject.PublicKey, "network.solemn.core.skill", "go", "vouches for go skill")
 	if err != nil {
 		t.Fatalf("attestation.New: %v", err)
 	}
@@ -141,7 +141,7 @@ func TestScoreExcludesUnreachableAttester(t *testing.T) {
 	w := Weights{trusted.PublicKey: 1.0}
 	scored := Score([]*nostr.Event{trustedEvt, strangerEvt}, w)
 
-	claims := scored["net.persona.core.skill"]
+	claims := scored["network.solemn.core.skill"]
 	if len(claims) != 1 {
 		t.Fatalf("got %d scored claims, want 1 (stranger excluded)", len(claims))
 	}
@@ -167,17 +167,17 @@ func TestScoreOrdersByWeightDescending(t *testing.T) {
 		t.Fatalf("identity.New: %v", err)
 	}
 
-	highEvt, err := attestation.New(high, subject.PublicKey, "net.persona.core.skill", "go", "")
+	highEvt, err := attestation.New(high, subject.PublicKey, "network.solemn.core.skill", "go", "")
 	if err != nil {
 		t.Fatalf("attestation.New: %v", err)
 	}
-	lowEvt, err := attestation.New(low, subject.PublicKey, "net.persona.core.skill", "go", "")
+	lowEvt, err := attestation.New(low, subject.PublicKey, "network.solemn.core.skill", "go", "")
 	if err != nil {
 		t.Fatalf("attestation.New: %v", err)
 	}
 
 	w := Weights{high.PublicKey: 1.0, low.PublicKey: 0.25}
-	scored := Score([]*nostr.Event{lowEvt, highEvt}, w)["net.persona.core.skill"]
+	scored := Score([]*nostr.Event{lowEvt, highEvt}, w)["network.solemn.core.skill"]
 	if len(scored) != 2 {
 		t.Fatalf("got %d scored claims, want 2", len(scored))
 	}

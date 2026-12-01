@@ -81,7 +81,7 @@ func TestTemplate_AttestationCostGatewayFlow(t *testing.T) {
 	// this is what the receipt will actually be signed over, and it
 	// can never be re-rolled afterward without invalidating the
 	// receipt.
-	pending, err := NewPendingClaim(attester.PublicKey, subject.PublicKey, "net.persona.core.skill", "go")
+	pending, err := NewPendingClaim(attester.PublicKey, subject.PublicKey, "network.solemn.core.skill", "go")
 	if err != nil {
 		t.Fatalf("NewPendingClaim: %v", err)
 	}

@@ -189,8 +189,8 @@
 
   const RELAYS = ["wss://nos.lol", "wss://relay.primal.net"];
   const ATTESTATION_KIND = 3300;
-  const GUARDIAN_CLAIM_TYPE = "net.persona.core.recovery_guardian";
-  const CONFIRM_CLAIM_TYPE = "net.persona.core.recovery_confirm";
+  const GUARDIAN_CLAIM_TYPE = "network.solemn.core.recovery_guardian";
+  const CONFIRM_CLAIM_TYPE = "network.solemn.core.recovery_confirm";
   // Ported directly from internal/recovery/claims.go's own regexes.
   const GUARDIAN_VALUE_RE = /^([1-9][0-9]*)-of-([1-9][0-9]*):([0-9a-f]+)$/;
   const CONFIRM_VALUE_RE = /^([0-9a-f]+):([0-9a-f]+)$/;

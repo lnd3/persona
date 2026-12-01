@@ -109,7 +109,7 @@ got here.**
   pubkey is public the moment the attestation exists; it was never
   really a not-yet-existing stranger, the way an arbiter genuinely was.
   Only the arbiter piece is solved via a **standing**
-  `net.persona.core.arbiter_commitment` claim — published once,
+  `network.solemn.core.arbiter_commitment` claim — published once,
   independent of any specific bond, reusable across every future
   dispute where a persona is named as either attester or subject
   (self-referential, reuses A001's attestation primitive, same "X is
@@ -200,7 +200,7 @@ longer applies; that history is kept in the Log, not here.**
       branches) — `upfront.go`, every branch validated by actually
       signing and executing real spends (and confirming invalid
       cross-pairings fail) against `btcd`'s real `txscript` engine
-- [x] `net.persona.core.arbiter_commitment` — standing, not
+- [x] `network.solemn.core.arbiter_commitment` — standing, not
       per-bond, claim — `arbiter_commitment.go`, reuses A001's
       `ValidateClaimType`/`attestation.New`/`Verify` directly, additive
       to A005's protocol layer (not a change to A005's shipped claim
@@ -595,7 +595,7 @@ owner and their own hand-picked arbiter could then collude to return
 funds to the owner regardless of the actual dispute, exactly what
 requiring both arbiters to agree exists to prevent. Split the decision
 honestly into what's actually achievable: pre-committed, immutable
-arbiter *identity* (published via a new `net.persona.core.
+arbiter *identity* (published via a new `network.solemn.core.
 arbiter_commitment` claim, an addition to A005's protocol layer, not
 a change to A005's already-shipped claim types) needs no cooperation
 and is achievable upfront; actually escalating into joint arbiter

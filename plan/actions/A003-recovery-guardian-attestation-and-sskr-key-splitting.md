@@ -68,9 +68,9 @@ Builds directly on:
   dependencies). Revisit if a future action actually needs
   human-transcribable paper backups.
 - **Two new claim types, both under this project's existing
-  `net.persona.core.*` namespace** (matching A002's `trust` edge
+  `network.solemn.core.*` namespace** (matching A002's `trust` edge
   precedent):
-  - `net.persona.core.recovery_guardian` — attester = the persona
+  - `network.solemn.core.recovery_guardian` — attester = the persona
     owner, subject = a designated guardian's pubkey, `claim_value` =
     `"<threshold>-of-<n>:<group_id>"` (e.g. `"3-of-5:a1b2c3"`), where
     `group_id` is a random hex token generated once per guardian set
@@ -80,7 +80,7 @@ Builds directly on:
     itself is never embedded in this claim — it's public, discoverable
     information about *who* the guardians are and the threshold, not
     key material.
-  - `net.persona.core.recovery_confirm` — attester = a guardian,
+  - `network.solemn.core.recovery_confirm` — attester = a guardian,
     subject = the persona's own (original, being-recovered) pubkey,
     `claim_value` = `"<group_id>:<recovery_nonce>"`, published when
     that guardian agrees to participate in a specific recovery
@@ -138,13 +138,13 @@ Builds directly on:
       `EncryptShare`/`BuildShareEvent` (kind 3301)
 - [x] Decrypt a received share event, given the guardian's own keypair
       — `DecryptShare`/`ExtractShare`
-- [x] Construct and verify `net.persona.core.recovery_guardian` claims
+- [x] Construct and verify `network.solemn.core.recovery_guardian` claims
       (reuses A001's `New`/`Verify`/`ValidateClaimType`) —
       `internal/recovery/claims.go` `NewGuardianClaim`/
       `ParseGuardianClaim`
 
 ### Recovery confirmation
-- [x] Construct and verify `net.persona.core.recovery_confirm` claims
+- [x] Construct and verify `network.solemn.core.recovery_confirm` claims
       — `NewConfirmClaim`/`ParseConfirmClaim`
 - [x] Given a fetched set of `recovery_confirm` events for a subject,
       group by `group_id:recovery_nonce` and report whether the
@@ -183,7 +183,7 @@ Builds directly on:
 Made the concrete choices D001 left unspecified: a plain Shamir
 implementation (`hashicorp/vault/shamir`) rather than bech32-SSKR
 framing, since shares here are transport-only and never meant for
-human transcription; two new `net.persona.core.*` claim types
+human transcription; two new `network.solemn.core.*` claim types
 (`recovery_guardian`, `recovery_confirm`) with a `group_id`/
 `recovery_nonce` scheme to disambiguate guardian sets and individual
 recovery attempts without a heavier session protocol; NIP-44-encrypted

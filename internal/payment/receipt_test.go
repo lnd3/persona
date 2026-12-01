@@ -7,8 +7,8 @@ import (
 )
 
 func TestContentHashDeterministicAndOrderSensitive(t *testing.T) {
-	base := ContentHash("attester", "subject", "net.persona.core.skill", "go", 1000)
-	same := ContentHash("attester", "subject", "net.persona.core.skill", "go", 1000)
+	base := ContentHash("attester", "subject", "network.solemn.core.skill", "go", 1000)
+	same := ContentHash("attester", "subject", "network.solemn.core.skill", "go", 1000)
 	if base != same {
 		t.Error("ContentHash is not deterministic for identical inputs")
 	}
@@ -17,11 +17,11 @@ func TestContentHashDeterministicAndOrderSensitive(t *testing.T) {
 		name string
 		hash [32]byte
 	}{
-		{"attester", ContentHash("other-attester", "subject", "net.persona.core.skill", "go", 1000)},
-		{"subject", ContentHash("attester", "other-subject", "net.persona.core.skill", "go", 1000)},
-		{"claim_type", ContentHash("attester", "subject", "net.persona.core.other", "go", 1000)},
-		{"claim_value", ContentHash("attester", "subject", "net.persona.core.skill", "rust", 1000)},
-		{"timestamp", ContentHash("attester", "subject", "net.persona.core.skill", "go", 1001)},
+		{"attester", ContentHash("other-attester", "subject", "network.solemn.core.skill", "go", 1000)},
+		{"subject", ContentHash("attester", "other-subject", "network.solemn.core.skill", "go", 1000)},
+		{"claim_type", ContentHash("attester", "subject", "network.solemn.core.other", "go", 1000)},
+		{"claim_value", ContentHash("attester", "subject", "network.solemn.core.skill", "rust", 1000)},
+		{"timestamp", ContentHash("attester", "subject", "network.solemn.core.skill", "go", 1001)},
 	}
 	for _, v := range variants {
 		if v.hash == base {
@@ -35,7 +35,7 @@ func TestSignVerifyReceiptRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("identity.New: %v", err)
 	}
-	hash := ContentHash("attester", "subject", "net.persona.core.skill", "go", 1000)
+	hash := ContentHash("attester", "subject", "network.solemn.core.skill", "go", 1000)
 
 	receipt, err := SignReceipt(gateway, hash)
 	if err != nil {
@@ -51,7 +51,7 @@ func TestVerifyReceiptRejectsTamperedSignature(t *testing.T) {
 	if err != nil {
 		t.Fatalf("identity.New: %v", err)
 	}
-	hash := ContentHash("attester", "subject", "net.persona.core.skill", "go", 1000)
+	hash := ContentHash("attester", "subject", "network.solemn.core.skill", "go", 1000)
 	receipt, err := SignReceipt(gateway, hash)
 	if err != nil {
 		t.Fatalf("SignReceipt: %v", err)
@@ -69,13 +69,13 @@ func TestVerifyReceiptRejectsMismatchedHash(t *testing.T) {
 	if err != nil {
 		t.Fatalf("identity.New: %v", err)
 	}
-	hash := ContentHash("attester", "subject", "net.persona.core.skill", "go", 1000)
+	hash := ContentHash("attester", "subject", "network.solemn.core.skill", "go", 1000)
 	receipt, err := SignReceipt(gateway, hash)
 	if err != nil {
 		t.Fatalf("SignReceipt: %v", err)
 	}
 
-	otherHash := ContentHash("attester", "subject", "net.persona.core.skill", "rust", 1000)
+	otherHash := ContentHash("attester", "subject", "network.solemn.core.skill", "rust", 1000)
 	if err := VerifyReceipt(receipt, otherHash); err == nil {
 		t.Fatal("expected error for mismatched content hash")
 	}
@@ -86,7 +86,7 @@ func TestEncodeDecodeReceiptRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("identity.New: %v", err)
 	}
-	hash := ContentHash("attester", "subject", "net.persona.core.skill", "go", 1000)
+	hash := ContentHash("attester", "subject", "network.solemn.core.skill", "go", 1000)
 	receipt, err := SignReceipt(gateway, hash)
 	if err != nil {
 		t.Fatalf("SignReceipt: %v", err)

@@ -14,11 +14,11 @@ import (
 )
 
 // GuardianClaimType and ConfirmClaimType are A003's two new
-// net.persona.core.* claim types, both reusing A001's attestation
+// network.solemn.core.* claim types, both reusing A001's attestation
 // primitive and claim_type namespacing rather than a separate system.
 const (
-	GuardianClaimType = "net.persona.core.recovery_guardian"
-	ConfirmClaimType  = "net.persona.core.recovery_confirm"
+	GuardianClaimType = "network.solemn.core.recovery_guardian"
+	ConfirmClaimType  = "network.solemn.core.recovery_confirm"
 )
 
 var (

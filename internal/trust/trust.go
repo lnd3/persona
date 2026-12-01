@@ -18,7 +18,7 @@ import (
 // EdgeClaimType is the dedicated claim_type for trust vouches,
 // distinct from content claims (skill/ownership/recovery attestations
 // aren't trust edges, per A002's Decisions section).
-const EdgeClaimType = "net.persona.core.trust"
+const EdgeClaimType = "network.solemn.core.trust"
 
 // MaxDepth bounds trust propagation so it can't leak arbitrarily far
 // from the verifier — a judgment call, not derived, and revisitable.

@@ -70,7 +70,7 @@ Both are ordinary [[D001]] attestations (kind 3300) built on
 claim below — that single choice is what makes the chain findable
 from the old npub alone.
 
-### `net.persona.core.key_revoke`
+### `network.solemn.core.key_revoke`
 
 `claim_value`: canonical JSON
 
@@ -90,7 +90,7 @@ from the old npub alone.
 - `reason` is informational only; no rule depends on it (a thief
   would just pick whatever reason suited them).
 
-### `net.persona.core.key_successor`
+### `network.solemn.core.key_successor`
 
 Authored by the **new** key, `p` = the old key, `claim_value`
 `"accept"`. Required for any succession to count. It proves the new

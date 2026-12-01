@@ -21,7 +21,7 @@ func TestFinalizeWithReceiptRoundTrip(t *testing.T) {
 		t.Fatalf("identity.New: %v", err)
 	}
 
-	pending, err := NewPendingClaim(attester.PublicKey, subject.PublicKey, "net.persona.core.skill", "go")
+	pending, err := NewPendingClaim(attester.PublicKey, subject.PublicKey, "network.solemn.core.skill", "go")
 	if err != nil {
 		t.Fatalf("NewPendingClaim: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestFinalizeWithoutReceiptStillVerifies(t *testing.T) {
 		t.Fatalf("identity.New: %v", err)
 	}
 
-	pending, err := NewPendingClaim(attester.PublicKey, subject.PublicKey, "net.persona.core.skill", "go")
+	pending, err := NewPendingClaim(attester.PublicKey, subject.PublicKey, "network.solemn.core.skill", "go")
 	if err != nil {
 		t.Fatalf("NewPendingClaim: %v", err)
 	}

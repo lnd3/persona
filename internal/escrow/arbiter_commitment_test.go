@@ -53,7 +53,7 @@ func TestParseArbiterCommitmentClaimRejectsMalformedValue(t *testing.T) {
 }
 
 func TestParseArbiterCommitmentClaimRejectsWrongType(t *testing.T) {
-	claim := attestation.Claim{ClaimType: "net.persona.core.bond", ClaimValue: "x"}
+	claim := attestation.Claim{ClaimType: "network.solemn.core.bond", ClaimValue: "x"}
 	if _, err := ParseArbiterCommitmentClaim(claim); err == nil {
 		t.Fatal("expected error for wrong claim_type")
 	}

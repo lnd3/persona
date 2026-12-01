@@ -19,7 +19,7 @@ func TestGatewayHandlerSignsValidHash(t *testing.T) {
 	srv := httptest.NewServer(NewGatewayHandler(gateway))
 	defer srv.Close()
 
-	hash := ContentHash("attester", "subject", "net.persona.core.skill", "go", 1000)
+	hash := ContentHash("attester", "subject", "network.solemn.core.skill", "go", 1000)
 	resp, err := http.Post(srv.URL, "text/plain", strings.NewReader(hex.EncodeToString(hash[:])))
 	if err != nil {
 		t.Fatalf("http.Post: %v", err)

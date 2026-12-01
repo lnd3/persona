@@ -62,8 +62,8 @@ old key still working.
   machinery, not invent a second one** — same pattern this project
   already follows (recovery itself reuses the attestation primitive
   rather than being a separate system; CLAUDE.md's own stated rule).
-  A new claim type (name TBD — candidates: `net.persona.core.
-  key_revoked`, `net.persona.core.identity_migrated`) would carry the
+  A new claim type (name TBD — candidates: `network.solemn.core.
+  key_revoked`, `network.solemn.core.identity_migrated`) would carry the
   old pubkey and, for the migration mode, the new one — authorized by
   the same threshold of `recovery_guardian`-designated guardians
   `ThresholdMet` already checks for recovery_confirm.

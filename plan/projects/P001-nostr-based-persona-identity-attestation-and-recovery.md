@@ -800,7 +800,7 @@ building it.
 BIP68 time-based CSV timelock (`SequenceForDays`, `PreEscalationScript`),
 the small-bond and larger-bond tiers' escalated scripts
 (`SmallTierEscalatedScript`, `LargeTierEscalatedScript`), the tie-break
-2-of-3 script, a new `net.persona.core.arbiter_commitment` claim type
+2-of-3 script, a new `network.solemn.core.arbiter_commitment` claim type
 (additive to A005, not a change to its shipped claim types), a narrow
 BIP380-shaped descriptor for `EscrowRef`, and funding-verification
 logic against an abstract `ChainQuerier` interface. Every script was

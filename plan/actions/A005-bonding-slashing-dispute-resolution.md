@@ -59,22 +59,22 @@ layer only, not the money-movement layer**:
 
 ## Decisions made here (not in D001 — concrete choices this action owns)
 
-- **Four new claim types, all `net.persona.core.*`**, each referencing
+- **Four new claim types, all `network.solemn.core.*`**, each referencing
   a specific already-published attestation event by its Nostr `id`
   (no circularity concern here, unlike [[A004]]'s payment receipts —
   a dispute always concerns an *already-published* event with a fixed
   id, not content still being assembled):
-  - `net.persona.core.bond` — attester = the original attestation's
+  - `network.solemn.core.bond` — attester = the original attestation's
     own attester, subject = themself (self-referential; the bond
     secures their own claim), `claim_value` =
     `"<disputed_event_id>:<escrow_ref>:<amount_sats>:<window_days>"`.
     Published alongside (not instead of) the attestation it bonds.
-  - `net.persona.core.dispute_challenge` — attester = the challenger,
+  - `network.solemn.core.dispute_challenge` — attester = the challenger,
     subject = the disputed attestation's attester, `claim_value` =
     `"<disputed_event_id>:<challenger_escrow_ref>:<amount_sats>"` —
     the challenger's symmetric stake, per D001's anti-griefing
     requirement.
-  - `net.persona.core.arbiter_panel` — attester = either the original
+  - `network.solemn.core.arbiter_panel` — attester = either the original
     attester or the challenger (each publishes their own copy),
     subject = the disputed attestation's attester, `claim_value` =
     `"<disputed_event_id>:<comma-separated arbiter pubkeys>"`. A panel
@@ -84,7 +84,7 @@ layer only, not the money-movement layer**:
     independent attestations that must agree, the same
     quorum-matching shape [[A003]] uses for guardian confirmation, not
     a new co-signing primitive.
-  - `net.persona.core.dispute_verdict` — attester = one arbiter,
+  - `network.solemn.core.dispute_verdict` — attester = one arbiter,
     subject = the disputed attestation's attester, `claim_value` =
     `"<disputed_event_id>:attester_wins"` or `"...:challenger_wins"`.
     One verdict claim per arbiter; resolution counts them (see below).

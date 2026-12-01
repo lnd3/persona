@@ -97,7 +97,7 @@ func TestPublishAndFetchRoundTrip(t *testing.T) {
 	attester := mustPersona(t)
 	subject := mustPersona(t)
 
-	evt, err := New(attester, subject.PublicKey, "net.persona.test.roundtrip", "ok", "A001 round-trip test")
+	evt, err := New(attester, subject.PublicKey, "network.solemn.test.roundtrip", "ok", "A001 round-trip test")
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

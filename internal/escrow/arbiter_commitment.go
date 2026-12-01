@@ -22,7 +22,7 @@ import (
 // choice, and whichever commitment is current at the moment a
 // specific bond's script is actually built and funded is the one that
 // gets baked into that bond, permanently, for that bond.
-const ArbiterCommitmentClaimType = "net.persona.core.arbiter_commitment"
+const ArbiterCommitmentClaimType = "network.solemn.core.arbiter_commitment"
 
 var arbiterCommitmentValueRE = regexp.MustCompile(`^([0-9a-f]{66})$`)
 

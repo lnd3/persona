@@ -36,7 +36,7 @@ still-unfiled or in-design piece of D001, not folded in here):
 
 - **Trust edges are their own claim_type, distinct from content
   claims.** A verifier's "vouched set" is built from explicit trust
-  edges (`net.persona.core.trust`, `claim_value` empty or a free-text
+  edges (`network.solemn.core.trust`, `claim_value` empty or a free-text
   note) — not inferred from *any* attestation someone happens to
   issue. Skill/ownership/recovery claims are content being weighted;
   trust edges are the graph being weighted against. Conflating the two
@@ -65,7 +65,7 @@ still-unfiled or in-design piece of D001, not folded in here):
 ## Tasks
 
 ### Trust graph
-- [x] Define the `net.persona.core.trust` edge claim_type (reuses
+- [x] Define the `network.solemn.core.trust` edge claim_type (reuses
       A001's namespacing enforcement — no new validation code needed)
       — `internal/trust/trust.go` (`EdgeClaimType`)
 - [x] Fetch trust-edge events for a given pubkey, keyed by attester,

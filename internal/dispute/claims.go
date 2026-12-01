@@ -19,15 +19,15 @@ import (
 	"github.com/lnd3/persona/internal/identity"
 )
 
-// The four net.persona.core.* claim types this action defines, per
+// The four network.solemn.core.* claim types this action defines, per
 // A005's Decisions — a bond, a challenge, an arbiter panel, and a
 // verdict are each just attestations, following the same
 // claim-type-based precedent A003 set for recovery.
 const (
-	BondClaimType      = "net.persona.core.bond"
-	ChallengeClaimType = "net.persona.core.dispute_challenge"
-	PanelClaimType     = "net.persona.core.arbiter_panel"
-	VerdictClaimType   = "net.persona.core.dispute_verdict"
+	BondClaimType      = "network.solemn.core.bond"
+	ChallengeClaimType = "network.solemn.core.dispute_challenge"
+	PanelClaimType     = "network.solemn.core.arbiter_panel"
+	VerdictClaimType   = "network.solemn.core.dispute_verdict"
 )
 
 const eventIDPattern = `[0-9a-f]{64}`
@@ -43,7 +43,7 @@ var (
 // claim_value doesn't match its expected shape.
 var ErrMalformedClaimValue = fmt.Errorf("dispute: malformed claim_value")
 
-// BondInfo is a parsed net.persona.core.bond claim_value: the
+// BondInfo is a parsed network.solemn.core.bond claim_value: the
 // attester's own attestation event (DisputedEventID) is secured by
 // AmountSats held in EscrowRef, self-releasing after WindowDays with
 // no challenge.
@@ -86,7 +86,7 @@ func ParseBondClaim(claim attestation.Claim) (BondInfo, error) {
 	return BondInfo{DisputedEventID: m[1], EscrowRef: m[2], AmountSats: amount, WindowDays: window}, nil
 }
 
-// ChallengeInfo is a parsed net.persona.core.dispute_challenge
+// ChallengeInfo is a parsed network.solemn.core.dispute_challenge
 // claim_value: the challenger's symmetric stake against a specific
 // disputed attestation, per D001's anti-griefing requirement.
 type ChallengeInfo struct {
@@ -123,7 +123,7 @@ func ParseChallengeClaim(claim attestation.Claim) (ChallengeInfo, error) {
 	return ChallengeInfo{DisputedEventID: m[1], EscrowRef: m[2], AmountSats: amount}, nil
 }
 
-// PanelInfo is a parsed net.persona.core.arbiter_panel claim_value:
+// PanelInfo is a parsed network.solemn.core.arbiter_panel claim_value:
 // one side's named arbiter set for a specific dispute.
 type PanelInfo struct {
 	DisputedEventID string
@@ -171,7 +171,7 @@ const (
 	ChallengerWins Verdict = "challenger_wins"
 )
 
-// VerdictInfo is a parsed net.persona.core.dispute_verdict
+// VerdictInfo is a parsed network.solemn.core.dispute_verdict
 // claim_value.
 type VerdictInfo struct {
 	DisputedEventID string

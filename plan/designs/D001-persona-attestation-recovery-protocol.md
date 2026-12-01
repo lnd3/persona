@@ -142,7 +142,7 @@ the attestation event kind itself. Two parts, working together:
 
 - **A namespacing convention, so minting a new `claim_type` never
   needs anyone's permission.** Every `claim_type` carries a
-  reverse-domain-style prefix (e.g. `org.solemn.skill.rust`,
+  reverse-domain-style prefix (e.g. `network.solemn.skill.rust`,
   `com.example.recovery_guardian`) — this alone prevents collision
   with no registry required at all, the same purpose NIP-78's own
   app-data namespacing already serves elsewhere in the Nostr
@@ -664,3 +664,12 @@ distributed per-operator rather than solved once at the protocol
 level, consistent with there being no single canonical authority
 anywhere else in this design. All five of D001's original open
 questions are now resolved; nothing left unaddressed in this design.
+
+2026-12-01 — Namespace corrected, at the user's request: every
+`claim_type` prefix is now `network.solemn.*` (solemn.network reversed,
+the domain the protocol lives on). The old `net.persona.*` pointed at
+persona.net, which isn't ours, and the example `org.solemn.*` at
+solemn.org; both defeated the point of a reverse-domain prefix. The
+earlier text above was rewritten to the new names. Claims published
+under `net.persona.core.*` (only our own test events, including D002's
+mainnet test) are no longer read.

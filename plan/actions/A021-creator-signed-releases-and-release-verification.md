@@ -51,11 +51,18 @@ This also works for a download that never goes through hearth.
   - attester = the creator;
   - subject `p` = the creator's own key (a self-claim, as `key_revoke`
     already is);
-  - `claim_type` = **`net.persona.software.release`** (proposed);
+  - `claim_type` = **`network.solemn.software.release`** (proposed);
   - `claim_value` = canonical JSON:
     `{app, tag, commit, source, artifacts: {name: sha256}}`. `source`
     is the public repository URL. It is optional, and a release
     without it can't be reproduced by others.
+- **One claim type for every product.** The prefix names who defines
+  the claim's format (the solemn protocol), not who uses it. Every
+  creator — persona's, notevault's, anyone's — signs releases with the
+  same `network.solemn.software.release`; the product is `app` in the
+  value and the creator is the signing key. One shared type is what
+  lets one verifier (and hearth) check every product the same way, as
+  hearth's `build_reproduced` is one type for every rebuild.
 - **The creator claim doesn't depend on hearth.** It names no catalog.
   hearth can carry it in addition to its own TUF signature, without
   replacing it (see the hearth note, hearth I004).
@@ -86,7 +93,7 @@ This also works for a download that never goes through hearth.
 
 ## Open questions
 
-- **The claim_type name and namespace.** `net.persona.software.release`
+- **The claim_type name and namespace.** `network.solemn.software.release`
   is proposed. The user settles it, as for `build_reproduced`.
 - **Rebuilds outside hearth.** `build_reproduced` requires
   `catalog_sha256`. Two options:
@@ -131,3 +138,7 @@ This also works for a download that never goes through hearth.
 2026-12-01 — Filed at the user's request, from their observation above.
 Builds on what's there (`build_reproduced`, D002 revocation, a
 reproducible `v0.1.0`). Note to hearth: hearth `plan/inbox/I004`.
+
+2026-12-01 — Proposed name changed to `network.solemn.software.release`
+(solemn.network reversed; the user pointed out persona.net isn't ours).
+Clarified it's one claim type shared by every product's creator.

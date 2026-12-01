@@ -21,9 +21,9 @@ import (
 
 const (
 	// RevokeClaimType revokes the subject key, optionally naming a successor.
-	RevokeClaimType = "net.persona.core.key_revoke"
+	RevokeClaimType = "network.solemn.core.key_revoke"
 	// SuccessorClaimType is the new key accepting the subject's identity.
-	SuccessorClaimType = "net.persona.core.key_successor"
+	SuccessorClaimType = "network.solemn.core.key_successor"
 	// successorAccept is SuccessorClaimType's only claim_value.
 	successorAccept = "accept"
 

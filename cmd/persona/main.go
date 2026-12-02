@@ -7,15 +7,12 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -103,7 +100,7 @@ func (a *app) run(args []string) error {
 		return a.launch(false)
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprint(a.stdout, usage+revocationUsage+uiUsage)
+		fmt.Fprint(a.stdout, usage+revocationUsage+releaseUsage+uiUsage)
 		return nil
 	}
 	cmd, rest := args[0], args[1:]
@@ -143,6 +140,8 @@ func (a *app) run(args []string) error {
 		return a.cmdWatch(rest)
 	case "ots":
 		return a.cmdOTS(rest)
+	case "release":
+		return a.cmdRelease(rest)
 	case "attest":
 		if len(rest) == 0 || rest[0] != "build" {
 			return errors.New("usage: persona attest build ... (see persona help)")
@@ -548,29 +547,11 @@ func (a *app) cmdAttestBuild(args []string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", subjectFlag, err)
 	}
-	v := buildattest.Value{App: *appName, Tag: *tag, CatalogSHA256: strings.ToLower(*catalog), Artifacts: map[string]string{}}
-	for _, kv := range artifacts {
-		name, h, ok := strings.Cut(kv, "=")
-		if !ok {
-			return fmt.Errorf("--artifact %q: want NAME=SHA256", kv)
-		}
-		if _, dup := v.Artifacts[name]; dup {
-			return fmt.Errorf("--artifact %q given twice", name)
-		}
-		v.Artifacts[name] = strings.ToLower(h)
+	arts, err := artifactsFrom(artifacts, *dir)
+	if err != nil {
+		return err
 	}
-	if *dir != "" {
-		hashed, err := hashDir(*dir)
-		if err != nil {
-			return err
-		}
-		for name, h := range hashed {
-			if _, dup := v.Artifacts[name]; dup {
-				return fmt.Errorf("%s is given by --artifact and found in --dir", name)
-			}
-			v.Artifacts[name] = h
-		}
-	}
+	v := buildattest.Value{App: *appName, Tag: *tag, CatalogSHA256: strings.ToLower(*catalog), Artifacts: arts}
 	if _, err := v.Canonical(); err != nil { // fail before asking for a passphrase
 		return err
 	}
@@ -624,34 +605,4 @@ func parse(fs *flag.FlagSet, args []string) error {
 		}
 	}
 	return fs.Parse(append(append(flags, "--"), pos...))
-}
-
-// hashDir is `attest build --dir`: SHA-256 of every regular file in dir
-// (not recursive), except release.json, which hearth signs separately.
-func hashDir(dir string) (map[string]string, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, fmt.Errorf("--dir: %w", err)
-	}
-	out := map[string]string{}
-	for _, e := range entries {
-		if !e.Type().IsRegular() || e.Name() == "release.json" {
-			continue
-		}
-		f, err := os.Open(filepath.Join(dir, e.Name()))
-		if err != nil {
-			return nil, err
-		}
-		h := sha256.New()
-		_, err = io.Copy(h, f)
-		f.Close()
-		if err != nil {
-			return nil, err
-		}
-		out[e.Name()] = hex.EncodeToString(h.Sum(nil))
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("--dir %s: no files to hash", dir)
-	}
-	return out, nil
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/lnd3/persona/internal/buildattest"
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/relays"
+	"github.com/lnd3/persona/internal/release"
 )
 
 type harness struct {
@@ -39,7 +40,7 @@ func (h *harness) run(stdin string, args ...string) (string, string, error) {
 	a := &app{stdin: strings.NewReader(stdin), stdout: &out, stderr: &errb,
 		getenv: func(string) string { return "" }, workFactor: 10,
 		readPassword: func() ([]byte, error) { h.t.Fatal("unexpected terminal prompt"); return nil, nil }}
-	twoWord := map[string]bool{"attest": true, "successor": true, "guardian": true, "ots": true}
+	twoWord := map[string]bool{"attest": true, "release": true, "successor": true, "guardian": true, "ots": true}
 	if len(args) > 0 && !twoWord[args[0]] {
 		args = append([]string{args[0], "--keystore", h.ks}, args[1:]...)
 	} else if len(args) > 1 {
@@ -179,6 +180,43 @@ func TestAttestBuild(t *testing.T) {
 		if _, _, err := h.run("", append([]string{"attest", "build"}, args...)...); err == nil || strings.Contains(err.Error(), "passphrase") {
 			t.Fatalf("%v: got %v", args, err)
 		}
+	}
+}
+
+func TestReleaseSign(t *testing.T) {
+	h := newHarness(t)
+	h.init()
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "app-linux-amd64.tar.gz"), []byte("archive"), 0o600)
+	os.WriteFile(filepath.Join(dir, "release.json"), []byte("{}"), 0o600)
+	commit := strings.Repeat("ab", 20)
+	out, _, err := h.run("test passphrase\n", "release", "sign", "--app", "app", "--tag", "v1",
+		"--commit", strings.ToUpper(commit), "--source", "https://github.com/example/app", "--dir", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var evt nostr.Event
+	_ = json.Unmarshal([]byte(out), &evt)
+	c, v, err := release.Parse(&evt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("archive"))
+	if c.SubjectKey != evt.PubKey || v.Commit != commit || len(v.Artifacts) != 1 || v.Artifacts["app-linux-amd64.tar.gz"] != hex.EncodeToString(sum[:]) {
+		t.Fatalf("claim wrong: %+v", v)
+	}
+	// Bad input fails before any passphrase is asked for.
+	for _, args := range [][]string{
+		{"--app", "app", "--tag", "v1", "--commit", "abc", "--dir", dir},
+		{"--app", "app", "--tag", "v1", "--commit", commit, "--source", "http://x", "--dir", dir},
+		{"--app", "app", "--tag", "v1", "--commit", commit},
+	} {
+		if _, _, err := h.run("", append([]string{"release", "sign"}, args...)...); err == nil || strings.Contains(err.Error(), "passphrase") {
+			t.Fatalf("%v: got %v", args, err)
+		}
+	}
+	if _, _, err := h.run("", "release", "verify", "--app", "app", "--tag", "v1", "--dir", dir); err == nil {
+		t.Fatal("verify without --creator accepted")
 	}
 }
 

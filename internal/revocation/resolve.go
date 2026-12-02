@@ -102,6 +102,13 @@ func (r Resolver) Resolve(ctx context.Context, key string) (Result, error) {
 	}
 }
 
+// ProvenHeights returns, for each of ids that has a valid NIP-03 proof
+// at or below tip, its lowest proven block height (D002's ordering).
+// Ids without one are absent. tip is Result.Tip from the same check.
+func (r Resolver) ProvenHeights(ctx context.Context, ids []string, tip int64) (map[string]int64, error) {
+	return r.heights(ctx, ids, tip)
+}
+
 type idHeights map[string]int64 // event id -> lowest proven height
 
 func (h idHeights) of(ids ...string) int64 {

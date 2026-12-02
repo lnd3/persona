@@ -115,11 +115,11 @@ This also works for a download that never goes through hearth.
 ## Tasks
 
 - [x] User settles the claim_type name
-- [ ] `internal/release`: build, canonicalise and validate the claim
+- [x] `internal/release`: build, canonicalise and validate the claim
       value; tests in the style of `buildattest`
-- [ ] `persona release sign --app --tag --commit [--source] FILES...`:
+- [x] `persona release sign --app --tag --commit [--source] FILES...`:
       hashes the files, signs, publishes and requests an OTS proof
-- [ ] `persona release verify --creator NPUB --app --tag FILES...`:
+- [x] `persona release verify --creator NPUB --app --tag FILES...`:
       - hashes the files and finds the creator's matching claim;
       - runs the D002 reader on the creator's key and applies the OTS
         ordering rules above;
@@ -167,3 +167,31 @@ publicly names the builder and a Nostr contact.
 field yes, rebuilds name the creator, `catalog_sha256` optional. `attest
 build` gained `--creator` and `--dir`; `catalog_sha256` optional in
 `internal/buildattest`.
+
+2026-12-02 — **Built `internal/release` and `persona release sign|verify`.**
+- **Claim:** kind 3300 self-claim, `org.cinderapps.hearth.software.release`.
+  `Parse` rejects a release claim whose `p` isn't the signer. `commit`
+  must be a full git id; `source` is optional and `https://` only.
+- **Verify:**
+  - resolves the creator's chain (D002) and reads release claims by
+    every key in it;
+  - a claim by the current key is valid; one by a since-revoked key
+    is valid only if its OTS height is strictly below the
+    revocation's proven height (unproven either way → not valid);
+  - two valid claims with different hashes for a checked file fail
+    the check (stolen-key signature); a file that simply doesn't
+    match is reported as such;
+  - rebuild attestations naming any chain key are listed, agreeing or
+    DIFFERS, and never judged.
+
+  Exits non-zero unless OK. `revocation.Resolver.ProvenHeights` is now
+  exported for this.
+- **Tests:** a unit test for each rule, and mutation-checked (breaking
+  the ordering, the conflict, the unlisted-file and the
+  unrelated-rebuild rules each fails a test).
+- **Live check on nos.lol** with throwaway keys (app
+  `persona-selftest`): a release claim over the real v0.1.2 archives
+  and a rebuild attestation were published.
+  - the full folder and a single archive verify OK (exit 0);
+  - a tampered archive gives NOT OK, "these files aren't what the
+    creator signed", with the rebuild shown as DIFFERS (exit 1).

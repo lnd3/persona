@@ -7,6 +7,117 @@ sybil-resistance via Lightning, not biometrics) and social recovery
 for lost or stolen keys (SSKR-based, authorized via the same
 attestation primitive that builds reputation).
 
+- **Website:** [solemn.network](https://solemn.network) — what persona
+  is, how it works, and the live status of every layer.
+- **Source:** [github.com/lnd3/persona](https://github.com/lnd3/persona)
+- **Installer:** [hearth](https://hearth.cinderapps.org) — the main
+  way to install and update the app.
+
+## Install
+
+persona installs and updates through
+[hearth](https://hearth.cinderapps.org), a small installer that checks
+signatures on everything before it installs it.
+
+Linux and macOS:
+
+```sh
+curl -fsSL https://hearth.cinderapps.org/install.sh | sh
+hearth install persona
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://hearth.cinderapps.org/install.ps1 | iex
+hearth install persona
+```
+
+Then open persona from the Start menu or your applications, or run
+`persona`. The app opens in your browser, served by itself on your own
+machine and reachable only from it, and lives in the tray. Your key is
+kept encrypted under a passphrase in a `persona` folder in your user
+configuration folder (`~/.config` on Linux, `Library/Application
+Support` on macOS, `%AppData%` on Windows); updating or removing the
+program never touches it. Already have a Nostr key? Bring it with
+`persona init --import`.
+
+Builds cover nine platforms: Linux (amd64, arm64, arm, 386), macOS
+(amd64, arm64) and Windows (amd64, arm64, 386).
+
+## What the app does
+
+Everything in the app is also a command; `persona help` lists them all.
+
+- **Your key:** `init`, `whoami`, `sign`, `publish`, `verify` — create
+  or import a key and sign, publish and check Nostr events.
+- **Revocation and migration (D002):** `migrate`, `revoke`,
+  `successor accept`, `guardian revoke`, `resolve`, `watch`. Revocation
+  claims are Bitcoin-timestamped (`ots stamp`, `ots upgrade`) and have
+  a two-week challenge window; conflicts fail closed. While it runs,
+  the app watches the relays for anyone trying to revoke your key.
+- **Creator-signed releases (A021):** `release sign` signs the hashes
+  of a release's files as its creator; `release verify` (and the app's
+  "Verify a download" panel) checks downloaded files against that
+  signature, the creator key's revocation status, and who else rebuilt
+  the release. `attest build` publishes a signed attestation that you
+  rebuilt a release from source and got the same hashes. The claim
+  names are hearth's, so any app can use them:
+  `org.cinderapps.hearth.software.release` and
+  `org.cinderapps.hearth.software.build_reproduced`.
+
+The honest limit: a rebuild shows that the files match their published
+source, not that the source is safe, and someone who steals a
+creator's key can sign releases until the key is revoked. This lowers
+the risk of a tampered download; it doesn't remove it.
+
+## Status
+
+The current release is **v0.1.3**. Identity, relative trust, recovery,
+revocation, payment (L402), the browser-extension signer and the
+desktop app are built and tested. The Bitcoin escrow layer is
+implemented and proven against a real node, but isn't treated as
+mainnet-ready until it clears independent review. See the
+[status table](https://solemn.network/#status) for details.
+
+## Building from source
+
+Requires Go 1.26.9 or newer; persona has no cgo.
+
+```sh
+go test ./...
+go build ./cmd/persona
+```
+
+Release archives come from `build/build.sh`, which refuses anything but
+a clean tree at a `vX.Y.Z` tag (or use `--snapshot`). The builds are
+reproducible: the same tagged commit rebuilds to the same bytes with
+the same Go version, so anyone can check a release:
+
+```sh
+git checkout v0.1.3
+build/build.sh /tmp/persona-v0.1.3
+persona release verify --creator NPUB --app persona --tag v0.1.3 --dir /tmp/persona-v0.1.3
+```
+
+Rebuilding works today; the `release verify` step needs a creator
+signature, and persona's own releases aren't creator-signed yet.
+`build/build.sh` only builds; hearth hashes, signs and publishes on the
+release machine.
+
+## Layout
+
+- `cmd/persona` — the app (CLI, local UI, tray)
+- `cmd/persona-web` — serves the solemn.network landing page
+- `internal/` — attestation, trust, recovery, revocation, OTS
+  timestamps, release and build attestations, escrow, payment, and the
+  local UI
+- `extension/` — the NIP-07 browser-extension signer
+- `site/` — solemn.network's pages; `deploy/` — how they're deployed
+- `plan/` — design and planning
+
+## Background
+
 Built on the same architectural philosophy as
 [cinder](https://cinderapps.org) — capability-based access, no
 accounts, macaroon-authenticated ownership, L402/Lightning payment —

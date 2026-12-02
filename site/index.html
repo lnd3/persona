@@ -197,6 +197,7 @@
     <a href="#sybil">Sybil resistance</a>
     <a href="#recovery">Recovery</a>
     <a href="#revocation">Revocation</a>
+    <a href="#releases">Verified downloads</a>
     <a href="#escrow">Bitcoin bonding &amp; slashing</a>
     <a href="#payment">Payment / L402</a>
     <a href="#review">Review status</a>
@@ -453,6 +454,45 @@ hearth install persona</code></pre>
   </div>
 </section>
 
+<section id="releases">
+  <div class="wrap">
+    <div class="kicker">Verified downloads</div>
+    <h2>Software signed by the person who made it, and checked by people who rebuilt it</h2>
+    <p>
+      The same attestation event works for software. A product's
+      creator signs each release with their persona key: the app, the
+      tag, the git commit and the SHA-256 of every file
+      (<code>persona release sign</code>). Anyone who rebuilds that
+      release from its public source and gets the same hashes can say
+      so, signed with their own key (<code>persona attest build</code>).
+      Both claim types are defined by
+      <a href="https://hearth.cinderapps.org/">hearth</a>, the catalog
+      that installs persona, and work for any download, through hearth
+      or not.
+    </p>
+    <p>
+      <code>persona release verify</code>, or "Verify a download" in
+      the app, checks the files you have against the creator's
+      signature. It also checks that the creator's key hasn't been
+      revoked, following the chain above, and lists who rebuilt the
+      release. If the key was revoked later, a release still counts only
+      if its Bitcoin timestamp proves it was signed first. Two different
+      signed releases for the same version fail the check, since that's
+      what a stolen key would produce. Which rebuilders to believe is
+      your call; there's no global "verified" badge.
+    </p>
+    <div class="callout warn">
+      <span class="lbl">What this doesn't do</span>
+      A rebuild shows the files match their published source, not that
+      the source is safe: someone who steals the creator's key and also
+      pushes malicious source would get honest reproductions. A stolen
+      key can sign releases until it's revoked, which is why the app
+      watches for revocation claims. This lowers the risk of a tampered
+      download; it doesn't remove it.
+    </div>
+  </div>
+</section>
+
 <section id="escrow">
   <div class="wrap">
     <div class="kicker">Bonding &amp; slashing</div>
@@ -610,6 +650,7 @@ hearth install persona</code></pre>
       <tr><td>Real Aperture + Lightning-regtest integration</td><td><span class="dot dot-done"></span>Done — real L402 flow driven end-to-end against real Aperture + lnd regtest nodes</td></tr>
       <tr><td>Desktop app (CLI + local UI + tray)</td><td><span class="dot dot-done"></span>v0.1.2 — encrypted keystore, sign/publish/verify, attestations, reproducible builds for nine platforms, installed and updated through hearth. <a href="#install">Get it</a></td></tr>
       <tr><td>Key revocation &amp; migration</td><td><span class="dot dot-done"></span>Done — self- and guardian-quorum revocation, Bitcoin-timestamped two-week challenge window, fail-closed on conflict, trust follows the chain; the app watches for claims you didn't make. <a href="#revocation">How it works</a></td></tr>
+      <tr><td>Creator-signed releases &amp; reproduced builds</td><td><span class="dot dot-done"></span>Built and tested against a public relay: release signing, verification (CLI and app) and rebuild attestations. Release signing and verification ship in the next app release; hearth showing them at install is planned. <a href="#releases">How it works</a></td></tr>
       <tr><td>Independent security review (escrow)</td><td><span class="dot dot-review"></span>Review package ready — awaiting a reviewer</td></tr>
       <tr><td>Client-side signer (NIP-07 browser extension)</td><td><span class="dot dot-done"></span>Done — multi-persona, per-origin switching built and verified in a real browser; Firefox parity and store distribution still open. <a href="/try-signer">Try it live</a> · <a href="https://github.com/lnd3/persona/releases">Download (unpacked, Developer mode)</a></td></tr>
       <tr><td>Web-based attestation publisher</td><td><span class="dot dot-done"></span>Done — sign and publish a real attestation with any NIP-07 signer, or look up existing ones about someone. <a href="/attest">Try it live</a></td></tr>

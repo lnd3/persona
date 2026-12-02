@@ -1,14 +1,14 @@
 ---
 id: A021
 title: Creator-signed releases and a release verification procedure (who made it, who reproduced it, is the creator's key still good)
-status: PLANNING
+status: IN_PROGRESS
 design: D001
 project: P001
 depends:
   - persona:A017
   - persona:A019
 created: 2026-12-01
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 ## Context
@@ -130,7 +130,7 @@ This also works for a download that never goes through hearth.
 - [x] Same check in the app UI: a "Verify a download" panel
 - [ ] Sign persona's own next release with this (dogfood), and record
       the creator npub in `release.json` and on `solemn.network`
-- [ ] Document the honest limit on `solemn.network` next to the
+- [x] Document the honest limit on `solemn.network` next to the
       feature
 - [x] Reply from hearth on I004 (creator field, rebuild subject,
       install display): answered, see [[I004]]
@@ -209,3 +209,11 @@ build` gained `--creator` and `--dir`; `catalog_sha256` optional in
   - two real v0.1.2 archives → OK, one agreeing rebuild;
   - the tampered archive → NOT OK, rebuild DIFFERS;
   - no page errors.
+
+2026-12-02 — **Shipped in v0.1.3** (tag on commit `26042df`), published
+by the user through hearth. All 9 archives in hearth's live catalog
+match the local build. solemn.network got a "Verified downloads"
+section with the honest limit in a callout, and the status row now
+says "in the app since v0.1.3" (deployed). The README describes the
+commands and the limit too. Left: signing persona's own releases with
+the user's key, and hearth's install-time display (its D006 §5).

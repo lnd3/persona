@@ -7,23 +7,21 @@
 
 ## Active
 
-[[A019]] stages 1–3 built: CLI, reproducible hearth build, and the local
-UI with tray, icon and `desktop` block. [[A017]] was designed ([[D002]],
-approved) and built, the real OTS loop proven on mainnet, including the app's hourly revocation watch with
-notifications. superplan was told via its inbox I009/I011, which are
-uncommitted there.
+[[A019]]: the desktop app is published through hearth, v0.1.0–v0.1.3
+(CLI, local UI, tray, revocation watch). [[A021]] shipped in v0.1.3:
+`persona release sign|verify`, the app's "Verify a download" panel, and
+the "Verified downloads" section on solemn.network.
 
 ---
 
 ## Next
 
-1. **[[A019]]:** see the tray and a notification on a real desktop. The
-   user tags `v0.1.0`, runs `build/build.sh`, then
-   `hearth catalog publish`.
-2. **[[A020]]** extension ↔ app bridge, then **[[A018]]**'s share flows
-   inside the app.
-3. **[[A021]]** creator-signed releases: `persona release sign|verify`
-   and the app's "Verify a download" panel built and checked live. Left:
-   signing persona's own releases with the user's key (dogfood), and the
-   honest-limit text on solemn.network. hearth builds its side (D006 §5,
-   A015).
+1. **[[A020]]** extension ↔ app bridge: pick native messaging or
+   loopback pairing, then build it. After that, **[[A018]]**'s share
+   flows inside the app.
+2. **[[A021]]** dogfood: sign persona's own releases with the user's key
+   (`persona release sign --dir ~/hearth-release/builds/persona-vX`),
+   and publish the creator npub. hearth builds its install-time display
+   (D006 §5).
+3. **[[A019]]:** see the tray and a notification on a real desktop
+   (needs the user; WSL has no tray host).

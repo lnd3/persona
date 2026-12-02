@@ -105,8 +105,9 @@ A018's old Option A/B fork.
       amd64/arm64/386), CGO off, reproducible
 - [x] `release.json` (product, version, commit, bin, files, summary);
       `desktop` block and icon added in stage 3
-- [ ] Tag `v0.1.0` and hand `out/persona-v0.1.0` to the user for
-      `hearth catalog publish` (the user tags and signs)
+- [x] Tag `v0.1.0` and hand `out/persona-v0.1.0` to the user for
+      `hearth catalog publish` (the user tags and signs); v0.1.0–v0.1.3
+      published so far
 
 ### Stage 3: local UI
 - [x] Loopback-only web UI (`internal/webui`, `persona ui`): identity,

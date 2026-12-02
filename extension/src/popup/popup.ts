@@ -3,14 +3,24 @@
 // (approve.ts), opened by background.ts only in response to an
 // actual page request — this one is never in that path.
 
+import { appState, esc, type AppState } from "../app";
 import { decrypt, encrypt } from "../crypto";
 import { deletePersona, getUnlocked, listPersonas, lockAll, savePersona, type StoredPersona } from "../storage";
 import { decodeNsec, encodeNpub, encodeNsec, generatePersonaSecret, getPublicKey, bytesToHex, hexToBytes } from "../nostr";
 
 const app = document.getElementById("app")!;
 
+function appLine(st: AppState | undefined): string {
+  if (!st) {
+    return `<div class="app-line">persona app: not found. Install it with hearth to sign with one key everywhere; until then, keys below stay in this extension.</div>`;
+  }
+  if (!st.running) return `<div class="app-line">persona app: installed, not running.</div>`;
+  if (!st.exists) return `<div class="app-line">persona app: running, no key yet.</div>`;
+  return `<div class="app-line">persona app: ${esc(st.npub ?? "")} (${st.unlocked ? "unlocked" : "locked"}). Sites can ask it to sign; you approve each request.</div>`;
+}
+
 async function render(): Promise<void> {
-  const personas = await listPersonas();
+  const [personas, st] = await Promise.all([listPersonas(), appState()]);
   const unlockedFlags = await Promise.all(personas.map((p) => getUnlocked(p.pubkeyHex)));
 
   const list = personas.length
@@ -20,7 +30,7 @@ async function render(): Promise<void> {
           return `
             <div class="persona" data-pubkey="${p.pubkeyHex}">
               <div class="meta">
-                <div class="label">${p.label}</div>
+                <div class="label">${esc(p.label)}</div>
                 <div class="npub">${encodeNpub(p.pubkeyHex)}</div>
               </div>
               <div>
@@ -35,6 +45,7 @@ async function render(): Promise<void> {
     : `<p class="empty">No personas yet.</p>`;
 
   app.innerHTML = `
+    ${appLine(st)}
     ${list}
     <h2>New persona</h2>
     <form id="create-form">

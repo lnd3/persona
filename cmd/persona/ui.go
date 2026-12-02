@@ -212,6 +212,7 @@ func (a *app) runUI(c *common, addr string, openBrowser, useTray bool, every tim
 		ln.Close()
 		return err
 	}
+	registerBridge()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan struct{})

@@ -63,6 +63,14 @@
     <button id="check" type="button">Check now</button>
   </section>
 
+  <section id="bridge" hidden>
+    <h2>Signed for the browser extension</h2>
+    <p class="muted">The persona signer extension can ask this app to sign for websites. You approve
+      each request in the extension, this app must be unlocked, and it never signs a key
+      revocation or successor claim for a website. What it signed since it started:</p>
+    <ul id="bridge-list"></ul>
+  </section>
+
   <section id="publish" hidden>
     <h2>Publish an event</h2>
     <p class="muted">Paste an event as JSON. Unsigned events (just <code>kind</code>, <code>content</code>,

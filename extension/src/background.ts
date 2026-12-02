@@ -8,6 +8,7 @@
 // There is no code path that signs or discloses a pubkey without a
 // human clicking Approve in that popup.
 
+import { appPublicKey, appSign } from "./app";
 import { decrypt } from "./crypto";
 import { getUnlocked, listPersonas, setActivePersonaForOrigin, setUnlocked } from "./storage";
 import * as nostr from "./nostr";
@@ -119,15 +120,31 @@ async function handleApprovalDecision(decision: ApprovalDecision): Promise<{ ok:
   }
 
   try {
-    const skHex = await resolveSecret(decision.pubkeyHex, decision.passphrase);
+    let nip07Result: unknown;
+    if (decision.via === "app") {
+      // The app holds this key (A020); it must still be the key the
+      // user chose in the popup.
+      const pk = await appPublicKey();
+      if (pk !== decision.pubkeyHex) throw new Error("The persona app's key changed; reopen this request.");
+      nip07Result =
+        pending.method === "getPublicKey"
+          ? pk
+          : pending.event
+            ? await appSign(pending.event, pending.origin)
+            : undefined;
+      if (nip07Result && pending.method === "signEvent" && (nip07Result as { pubkey?: string }).pubkey !== pk) {
+        throw new Error("The persona app signed with a different key.");
+      }
+    } else {
+      const skHex = await resolveSecret(decision.pubkeyHex, decision.passphrase);
+      nip07Result =
+        pending.method === "getPublicKey"
+          ? nostr.getPublicKey(skHex)
+          : pending.event
+            ? nostr.signEvent(skHex, pending.event)
+            : undefined;
+    }
     await setActivePersonaForOrigin(pending.origin, decision.pubkeyHex);
-
-    const nip07Result =
-      pending.method === "getPublicKey"
-        ? nostr.getPublicKey(skHex)
-        : pending.event
-          ? nostr.signEvent(skHex, pending.event)
-          : undefined;
     if (nip07Result === undefined) {
       throw new Error("missing event to sign");
     }

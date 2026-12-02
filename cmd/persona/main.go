@@ -20,6 +20,7 @@ import (
 	"github.com/nbd-wtf/go-nostr/nip19"
 	"golang.org/x/term"
 
+	"github.com/lnd3/persona/internal/bridge"
 	"github.com/lnd3/persona/internal/buildattest"
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keystore"
@@ -99,8 +100,11 @@ func (a *app) run(args []string) error {
 	if len(args) == 0 {
 		return a.launch(false)
 	}
+	if bridge.IsHostInvocation(args) {
+		return a.nativeHost(args[0])
+	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprint(a.stdout, usage+revocationUsage+releaseUsage+uiUsage)
+		fmt.Fprint(a.stdout, usage+revocationUsage+releaseUsage+uiUsage+bridgeUsage)
 		return nil
 	}
 	cmd, rest := args[0], args[1:]
@@ -111,6 +115,8 @@ func (a *app) run(args []string) error {
 		return a.cmdUI(rest)
 	case "open":
 		return a.cmdOpen(rest)
+	case "bridge":
+		return a.cmdBridge(rest)
 	case "quit":
 		return a.cmdQuit(rest)
 	case "version", "--version":

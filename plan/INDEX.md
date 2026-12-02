@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-02 11:31:55 UTC*
+*Last updated: 2026-12-02 11:42:31 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -54,7 +54,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [A017](actions/A017-identity-key-revocation.md) | Identity key revocation (stolen-key gap) | IN_PROGRESS | D002 | TBD |
 | [A018](actions/A018-recovery-extension-integration.md) | Guardian recovery — extension/page integration | IN_PROGRESS | D001 | TBD |
 | [A019](actions/A019-installable-persona-app.md) | Installable persona app (CLI + local UI) distributed through hearth | IN_PROGRESS | D001 | TBD |
-| [A020](actions/A020-extension-app-signing-bridge.md) | Extension ↔ installed app signing bridge (one key, not two) | PLANNING | D001 | TBD |
+| [A020](actions/A020-extension-app-signing-bridge.md) | Extension ↔ installed app signing bridge (one key, not two) | IN_PROGRESS | D001 | TBD |
 | [A021](actions/A021-creator-signed-releases-and-release-verification.md) | Creator-signed releases and a release verification procedure (who made it, who reproduced it, is the creator's key still good) | IN_PROGRESS | D001 | TBD |
 
 ---

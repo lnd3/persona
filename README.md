@@ -56,6 +56,12 @@ Everything in the app is also a command; `persona help` lists them all.
   claims are Bitcoin-timestamped (`ots stamp`, `ots upgrade`) and have
   a two-week challenge window; conflicts fail closed. While it runs,
   the app watches the relays for anyone trying to revoke your key.
+- **One key in the browser too (A020):** the persona signer extension
+  can sign for websites with the app's key, through a native messaging
+  host the app registers itself (`persona bridge register|unregister`).
+  You approve each request in the extension, the app has to be
+  unlocked, and it never signs a key revocation or successor claim for
+  a website. See [`extension/README.md`](extension/README.md).
 - **Creator-signed releases (A021):** `release sign` signs the hashes
   of a release's files as its creator; `release verify` (and the app's
   "Verify a download" panel) checks downloaded files against that

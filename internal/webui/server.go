@@ -103,6 +103,7 @@ type Server struct {
 	watchErr string
 	notified []string // alert event ids last reported through OnAlert
 	checking bool
+	bridged  []bridgeEntry // signed for the browser extension, newest last
 }
 
 // New makes a server for addr (127.0.0.1:port) and returns it with the
@@ -198,6 +199,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "/owner/quit":
 		s.handleOwnerQuit(w, r)
+		return
+	case "/owner/bridge/state":
+		s.handleBridgeState(w, r)
+		return
+	case "/owner/bridge/sign":
+		s.handleBridgeSign(w, r)
 		return
 	}
 	if !s.hasSession(r) {
@@ -297,21 +304,22 @@ func readJSON(r *http.Request, v any) error {
 }
 
 type stateResp struct {
-	Version    string      `json:"version"`
-	Keystore   string      `json:"keystore"`
-	Exists     bool        `json:"exists"`
-	Unlocked   bool        `json:"unlocked"`
-	Npub       string      `json:"npub,omitempty"`
-	Generation uint64      `json:"generation,omitempty"`
-	Created    string      `json:"created,omitempty"`
-	Watched    []string    `json:"watched"` // npubs
-	Report     *reportView `json:"report,omitempty"`
-	WatchErr   string      `json:"watch_error,omitempty"`
-	Checking   bool        `json:"checking"`
-	EveryMin   int         `json:"watch_every_minutes"`
-	IdleMin    int         `json:"idle_minutes"`
-	Relays     []string    `json:"relays"`
-	Advice     []string    `json:"advice,omitempty"`
+	Version    string       `json:"version"`
+	Keystore   string       `json:"keystore"`
+	Exists     bool         `json:"exists"`
+	Unlocked   bool         `json:"unlocked"`
+	Npub       string       `json:"npub,omitempty"`
+	Generation uint64       `json:"generation,omitempty"`
+	Created    string       `json:"created,omitempty"`
+	Watched    []string     `json:"watched"` // npubs
+	Report     *reportView  `json:"report,omitempty"`
+	WatchErr   string       `json:"watch_error,omitempty"`
+	Checking   bool         `json:"checking"`
+	EveryMin   int          `json:"watch_every_minutes"`
+	IdleMin    int          `json:"idle_minutes"`
+	Relays     []string     `json:"relays"`
+	Advice     []string     `json:"advice,omitempty"`
+	Bridged    []bridgeView `json:"bridged"` // newest first
 }
 
 type reportView struct {
@@ -361,6 +369,7 @@ func (s *Server) state() stateResp {
 	} else if cur := watch.Current(s.cfg.Keystore.Path); cur != "" {
 		st.Npub = npub(cur) // the key last unlocked; shown while locked
 	}
+	st.Bridged = s.bridgedView()
 	if rep := s.report; rep != nil {
 		v := &reportView{Checked: rep.Checked.UTC().Format(time.RFC3339), Alerts: rep.Alerts(), Findings: []findingView{}}
 		for _, f := range rep.Findings {

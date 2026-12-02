@@ -35,6 +35,7 @@ export interface ApprovalDecision {
   decision: "approve" | "deny";
   pubkeyHex?: string; // which persona to act as, chosen in the popup
   passphrase?: string; // only needed if that persona isn't unlocked yet
+  via?: "extension" | "app"; // "app": the installed persona app signs (A020)
 }
 
 // background.ts -> approve.ts (what the popup renders), persisted in

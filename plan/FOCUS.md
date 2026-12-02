@@ -16,8 +16,10 @@ the "Verified downloads" section on solemn.network.
 
 ## Next
 
-1. **[[A020]]** extension ↔ app bridge: pick native messaging or
-   loopback pairing, then build it. After that, **[[A018]]**'s share
+1. **[[A020]]** extension ↔ app bridge: native messaging, built and
+   checked in real Chromium. Left: ship it (next app release plus the
+   extension v0.3.0 zip), check it on Windows and macOS, and migrate a
+   key from the extension into the app. After that, **[[A018]]**'s share
    flows inside the app.
 2. **[[A021]]** dogfood: sign persona's own releases with the user's key
    (`persona release sign --dir ~/hearth-release/builds/persona-vX`),

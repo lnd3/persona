@@ -46,6 +46,7 @@ import (
 
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keystore"
+	"github.com/lnd3/persona/internal/ots"
 	"github.com/lnd3/persona/internal/relays"
 	"github.com/lnd3/persona/internal/revocation"
 	"github.com/lnd3/persona/internal/watch"
@@ -77,7 +78,10 @@ type Config struct {
 	// OnAlert is called when a check finds alerts it hadn't reported
 	// before in this run: the tray notifies and changes its tooltip.
 	OnAlert func(watch.Report)
-	Now     func() time.Time
+	// Verify runs "Verify a download" (relays and mempool.space headers
+	// by default; tests swap it).
+	Verify VerifyFunc
+	Now    func() time.Time
 }
 
 // Server is one running web UI.
@@ -121,6 +125,9 @@ func New(cfg Config, addr string) (*Server, string, error) {
 	}
 	if cfg.Source == nil {
 		cfg.Source = revocation.RelaySource{URLs: cfg.Relays}
+	}
+	if cfg.Verify == nil {
+		cfg.Verify = RelayVerify(cfg.Relays, ots.DefaultEsplora)
 	}
 	tok, err := token()
 	if err != nil {
@@ -224,6 +231,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleState(w, r)
 	case r.URL.Path == "/api/publish" && r.Method == http.MethodPost:
 		s.handlePublish(w, r)
+	case r.URL.Path == "/api/verify-release" && r.Method == http.MethodPost:
+		s.handleVerifyRelease(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/"):
 		http.Error(w, "not found", http.StatusNotFound)
 	case r.Method == http.MethodGet:

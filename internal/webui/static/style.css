@@ -48,4 +48,7 @@ li { margin: 4px 0; overflow-wrap: anywhere; }
 #event-list li { border-bottom: 1px solid var(--line); padding-bottom: 6px; }
 .content { white-space: pre-wrap; }
 footer { text-align: center; padding: 12px 16px 24px; }
+label.wide { flex: 1 1 100%; }
+label.wide input { width: 100%; }
+.verdict { font-weight: 600; margin: 10px 0 4px; }
 @media (max-width: 520px) { dl { grid-template-columns: 1fr; } }

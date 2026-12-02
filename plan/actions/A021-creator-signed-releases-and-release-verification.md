@@ -127,7 +127,7 @@ This also works for a download that never goes through hearth.
         whose hashes match;
       - exits non-zero on mismatch, on revocation, or when nothing was
         found.
-- [ ] Same check in the app UI: a "Verify a download" panel
+- [x] Same check in the app UI: a "Verify a download" panel
 - [ ] Sign persona's own next release with this (dogfood), and record
       the creator npub in `release.json` and on `solemn.network`
 - [ ] Document the honest limit on `solemn.network` next to the
@@ -195,3 +195,17 @@ build` gained `--creator` and `--dir`; `catalog_sha256` optional in
   - the full folder and a single archive verify OK (exit 0);
   - a tampered archive gives NOT OK, "these files aren't what the
     creator signed", with the rebuild shown as DIFFERS (exit 1).
+
+2026-12-02 — **"Verify a download" panel in the app** (`internal/webui/verify.go`,
+`POST /api/verify-release`).
+- The page hashes the files with `crypto.subtle` and sends only names
+  and hashes. The server runs the same `release.Verify` as the CLI.
+- It sits behind the same gate as the rest (session cookie, Origin,
+  `X-Persona`) and needs no key.
+- The honest-limit lines are shown with every result.
+- **Tests:** gate, input checks, npub conversion.
+- **Real Chromium** (Playwright, headless) against nos.lol and the
+  `persona-selftest` claims:
+  - two real v0.1.2 archives → OK, one agreeing rebuild;
+  - the tampered archive → NOT OK, rebuild DIFFERS;
+  - no page errors.

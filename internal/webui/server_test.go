@@ -16,6 +16,7 @@ import (
 
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keystore"
+	"github.com/lnd3/persona/internal/release"
 	"github.com/lnd3/persona/internal/revocation"
 	"github.com/lnd3/persona/internal/watch"
 )
@@ -295,5 +296,60 @@ func TestWatchAlertsOncePerNewClaim(t *testing.T) {
 	e.s.Check(context.Background())
 	if len(e.alerts) != 2 {
 		t.Fatalf("a new claim should alert again; alerts %d", len(e.alerts))
+	}
+}
+
+func TestVerifyRelease(t *testing.T) {
+	e := newEnv(t)
+	creator, _ := identity.New()
+	cnpub, _ := creator.Npub()
+	h := strings.Repeat("ab", 32)
+	var got struct {
+		creator, app, tag string
+		files             map[string]string
+	}
+	e.s.cfg.Verify = func(_ context.Context, c, app, tag string, files map[string]string) (release.Report, error) {
+		got.creator, got.app, got.tag, got.files = c, app, tag, files
+		return release.Report{App: app, Tag: tag, Files: files, OK: true,
+			Chain:    revocation.Result{Current: c, State: revocation.Active, Steps: []revocation.Step{{Key: c, State: revocation.Active}}},
+			Signed:   []release.Signed{{Signer: c, EventID: strings.Repeat("e", 64), Commit: strings.Repeat("c", 40), Match: true, Valid: true}},
+			Rebuilds: []release.Rebuild{{Attester: c, EventID: strings.Repeat("f", 64), Agrees: true}}}, nil
+	}
+	body := `{"creator":"` + cnpub + `","app":"persona","tag":"v0.1.2","files":{"persona-linux-amd64.tar.gz":"` + h + `"}}`
+
+	// Behind the same gate as everything else: no session, no check.
+	if w := e.do(http.MethodPost, "/api/verify-release", body, nil); w.Code != http.StatusForbidden {
+		t.Fatalf("no session: %d", w.Code)
+	}
+	e.login()
+	if w := e.do(http.MethodPost, "/api/verify-release", body, func(r *http.Request) { r.Header.Del(headerName) }); w.Code != http.StatusForbidden {
+		t.Fatalf("no X-Persona header: %d", w.Code)
+	}
+	// Needs no key: works before one exists.
+	w := e.do(http.MethodPost, "/api/verify-release", body, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("verify: %d %s", w.Code, w.Body)
+	}
+	var v verifyView
+	_ = json.Unmarshal(w.Body.Bytes(), &v)
+	if got.creator != creator.PublicKey || got.app != "persona" || got.files["persona-linux-amd64.tar.gz"] != h {
+		t.Fatalf("passed on wrong: %+v", got)
+	}
+	if !v.OK || v.Creator != cnpub || v.Signed[0].Signer != cnpub || v.Rebuilds[0].Attester != cnpub || v.Agreeing != 1 || len(v.LimitNotes) == 0 {
+		t.Fatalf("view: %+v", v)
+	}
+
+	bad := []string{
+		`{"creator":"npub1nope","app":"a","tag":"t","files":{"x":"` + h + `"}}`,
+		`{"creator":"` + cnpub + `","app":"","tag":"t","files":{"x":"` + h + `"}}`,
+		`{"creator":"` + cnpub + `","app":"a","tag":"t","files":{}}`,
+		`{"creator":"` + cnpub + `","app":"a","tag":"t","files":{"x":"` + strings.ToUpper(h) + `"}}`,
+		`{"creator":"` + cnpub + `","app":"a","tag":"t","files":{"":"` + h + `"}}`,
+	}
+	for _, b := range bad {
+		got.creator = ""
+		if w := e.do(http.MethodPost, "/api/verify-release", b, nil); w.Code != http.StatusBadRequest || got.creator != "" {
+			t.Errorf("accepted %s: %d", b, w.Code)
+		}
 	}
 }

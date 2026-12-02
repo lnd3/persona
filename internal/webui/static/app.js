@@ -175,5 +175,71 @@ on("publish-form", "submit", async (ev) => {
   }
 });
 
+async function sha256Hex(file) {
+  const buf = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function renderVerify(r) {
+  const verdict = $("verify-verdict");
+  verdict.className = "verdict " + (r.ok ? "ok" : "bad");
+  verdict.textContent = r.ok
+    ? "OK: the creator signed exactly these files with a good key."
+    : "NOT OK: don't trust these files on the creator's word.";
+  const lines = [li(r.app + " " + r.tag + " by " + r.creator)];
+  let key = "Creator's key: " + r.key_state;
+  if (r.moved_to) key += " (moved to " + r.moved_to + ")";
+  lines.push(li(key));
+  lines.push(li("Files checked: " + r.file_count));
+  r.signed.forEach((s) => {
+    const label = !s.valid ? "Signed release (doesn't count): " : s.match ? "Signed release (matches): " : "Signed release (your files differ): ";
+    let t = label + s.why;
+    if (!s.match) t += "; files that don't match: " + s.mismatch.join(", ");
+    t += " · commit " + s.commit.slice(0, 12);
+    if (s.source) t += " · source " + s.source;
+    lines.push(li(t, s.valid && s.match ? "ok" : "bad"));
+  });
+  if (!r.rebuilds.length) {
+    lines.push(li("Rebuilds: nobody has attested rebuilding these files yet.", "muted"));
+  } else {
+    lines.push(li("Rebuilds: " + r.agreeing + " attester(s) got the same hashes. You decide whose word counts:"));
+    r.rebuilds.forEach((b) => lines.push(li((b.agrees ? "same — " : "DIFFERS — ") + b.attester +
+      (b.agrees ? "" : " (" + b.differs.join(", ") + ")"), b.agrees ? "ok" : "bad")));
+  }
+  r.notes.forEach((n) => lines.push(li("Note: " + n)));
+  r.problems.forEach((p) => lines.push(li("Problem: " + p, "bad")));
+  fill($("verify-lines"), lines);
+  fill($("verify-limits"), r.limits.map((l) => li(l)));
+  $("verify-result").hidden = false;
+}
+
+on("verify-form", "submit", async (ev) => {
+  ev.preventDefault();
+  const btn = $("verify-btn");
+  btn.disabled = true;
+  $("verify-result").hidden = true;
+  try {
+    const files = {};
+    for (const f of $("verify-files").files) {
+      if (f.name in files) throw new Error("Two files are named " + f.name + ".");
+      btn.textContent = "Hashing " + f.name + "…";
+      files[f.name] = await sha256Hex(f);
+    }
+    btn.textContent = "Checking…";
+    renderVerify(await api("/api/verify-release", {
+      creator: $("verify-creator").value.trim(),
+      app: $("verify-app").value.trim(),
+      tag: $("verify-tag").value.trim(),
+      files,
+    }));
+    showError("");
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Verify";
+  }
+});
+
 refreshState().then(refreshEvents);
 setInterval(refreshState, 30000);

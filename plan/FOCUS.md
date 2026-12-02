@@ -23,7 +23,7 @@ uncommitted there.
 2. **[[A020]]** extension ↔ app bridge, then **[[A018]]**'s share flows
    inside the app.
 3. **[[A021]]** creator-signed releases: `persona release sign|verify`
-   built and checked live. Left: the app's "Verify a download" panel,
+   and the app's "Verify a download" panel built and checked live. Left:
    signing persona's own releases with the user's key (dogfood), and the
    honest-limit text on solemn.network. hearth builds its side (D006 §5,
    A015).

@@ -74,6 +74,25 @@
     <ul id="publish-results"></ul>
   </section>
 
+  <section id="verify">
+    <h2>Verify a download</h2>
+    <p class="muted">Check files you downloaded against the release their creator signed, whether the
+      creator's key is still good, and who else rebuilt them from source. The files are hashed here
+      in the page; only their names and hashes are used, and the files go nowhere.</p>
+    <form id="verify-form">
+      <label class="wide">Creator (npub) <input id="verify-creator" spellcheck="false" autocomplete="off" required></label>
+      <label>App <input id="verify-app" spellcheck="false" autocomplete="off" required placeholder="persona"></label>
+      <label>Tag <input id="verify-tag" spellcheck="false" autocomplete="off" required placeholder="v0.1.2"></label>
+      <label class="wide">Files <input type="file" id="verify-files" multiple required></label>
+      <button type="submit" id="verify-btn">Verify</button>
+    </form>
+    <div id="verify-result" hidden>
+      <p id="verify-verdict" class="verdict"></p>
+      <ul id="verify-lines"></ul>
+      <ul id="verify-limits" class="muted"></ul>
+    </div>
+  </section>
+
   <section id="events" hidden>
     <h2>Recent events</h2>
     <p class="muted">Your newest events on <span id="relays"></span>. Only events whose signature checks out are shown.</p>

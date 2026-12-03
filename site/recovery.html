@@ -118,7 +118,7 @@
     <code>window.nostr</code>/NIP-07 flow as <a href="/attest">attesting</a>.
     This page covers that half only. The other half — actually
     splitting your key into guardian shares and delivering them — has
-    to happen inside a signer extension itself, never a web page, since
+    to happen inside the persona app, never a web page, since
     that needs your raw private key, which NIP-07 never exposes here.
     See <a href="https://github.com/lnd3/persona/blob/main/plan/actions/A018-recovery-extension-integration.md">A018</a>
     for why, and what's not built yet.
@@ -218,7 +218,7 @@
   }
 
   async function signAndPublish(tags, content, resultBox, label) {
-    if (!window.nostr) throw new Error("No NIP-07 signer found. Load the persona extension (or another) first.");
+    if (!window.nostr) throw new Error("No NIP-07 signer found. Load a NIP-07 signer extension first.");
     const template = { kind: ATTESTATION_KIND, created_at: Math.floor(Date.now() / 1000), tags, content };
     setStatus(resultBox, `Waiting for your signer's approval for ${label}…`, "warn");
     const signed = await window.nostr.signEvent(template);

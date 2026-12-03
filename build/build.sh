@@ -109,6 +109,11 @@ done
   done
   printf '  ],\n'
   printf '  "summary": "Your own keypair identity: sign, publish and verify Nostr events and attestations, with the key encrypted on your device. Watches for anyone else revoking your key.",\n'
+  # source (hearth D006): anyone can clone the public repository at
+  # `commit` and rerun this script to rebuild the same archives, which
+  # `hearth verify-build persona` does. creator comes once persona's
+  # releases are signed with a creator (or a delegated build) key.
+  printf '  "source": {"repo": "https://github.com/lnd3/persona", "command": "build/build.sh"},\n'
   printf '  "desktop": {"name": "persona", "publisher": "cinderapps", "shortcut": true, "login": "ask", "restart": "quit-command", "quit": ["quit"], "login_args": ["--tray"], "icon": "icon.png"}\n'
   printf '}\n'
 } > "$out/release.json"

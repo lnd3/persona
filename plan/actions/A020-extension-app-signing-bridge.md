@@ -1,13 +1,13 @@
 ---
 id: A020
 title: Extension ↔ installed app signing bridge (one key, not two)
-status: IN_PROGRESS
+status: CANCELLED
 design: D001
 project: P001
 depends:
   - persona:A019
 created: 2026-12-01
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 ## Context
@@ -148,3 +148,19 @@ reasons are above.
   - no page errors.
   - A real popup bug (it cleared its own error after a failed approve)
     was found and fixed.
+
+2026-12-03 — **Cancelled: the browser extension is discontinued** (the
+user). It was never part of what hearth installs, only an unpacked zip
+loaded by hand. Websites will reach the app's key through NIP-46
+remote signing instead, and solemn.network's own signing steps will
+open in the app ([[A022]]).
+- v0.1.4 shipped the native messaging host and registered it in
+  browsers on every start. v0.1.5 removes the host, the `bridge`
+  command and the app's bridge endpoints, and **unregisters on every
+  start** (`internal/bridge` now only does that), so machines that ran
+  v0.1.4 are left clean.
+- The refusal of key-lifecycle claims for websites (`key_revoke`,
+  `key_successor`) carries over to [[A022]].
+- `extension/` is removed from the repository (git history keeps it).
+  The `extension-v0.3.0` tag stays; it was never released.
+

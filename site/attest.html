@@ -116,8 +116,8 @@
     rating, a concrete claim. This builds a real
     <a href="https://github.com/nostr-protocol/nips/blob/master/01.md">NIP-01</a>
     event (<code>kind 3300</code>, persona's own attestation shape),
-    signs it with <code>window.nostr</code> (any NIP-07 signer — the
-    <a href="/try-signer">persona extension</a> or another), and
+    signs it with <code>window.nostr</code> (any NIP-07 signer;
+    <a href="/try-signer">test yours</a>), and
     publishes it to real public relays. There's no separate "send
     this to them" step — publishing to a relay <em>is</em> the
     delivery; anyone can look it up by querying for events tagging
@@ -193,7 +193,7 @@
     const resultBox = document.getElementById("attest-result");
     resultBox.innerHTML = "";
     try {
-      if (!window.nostr) throw new Error("No NIP-07 signer found. Load the persona extension (or another) first.");
+      if (!window.nostr) throw new Error("No NIP-07 signer found. Load a NIP-07 signer extension first.");
 
       const subjectPubkey = resolvePubkey(document.getElementById("subject").value);
       const claimType = document.getElementById("claim-type").value.trim();

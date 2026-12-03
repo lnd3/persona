@@ -7,23 +7,22 @@
 
 ## Active
 
-[[A019]]: the desktop app is published through hearth, v0.1.0–v0.1.3
-(CLI, local UI, tray, revocation watch). [[A021]] shipped in v0.1.3:
-`persona release sign|verify`, the app's "Verify a download" panel, and
-the "Verified downloads" section on solemn.network.
+**Cleanup (2026-12-03):** the browser extension is discontinued
+([[A012]], [[A020]] cancelled). v0.1.5 removes A020's native messaging
+host and unregisters what v0.1.4 wrote, and `release.json` carries
+`source`. Site and README no longer offer the extension.
 
 ---
 
 ## Next
 
-1. **[[A020]]** extension ↔ app bridge: native messaging, built and
-   checked in real Chromium. Left: ship it (next app release plus the
-   extension v0.3.0 zip), check it on Windows and macOS, and migrate a
-   key from the extension into the app. After that, **[[A018]]**'s share
-   flows inside the app.
-2. **[[A021]]** dogfood: sign persona's own releases with the user's key
-   (`persona release sign --dir ~/hearth-release/builds/persona-vX`),
-   and publish the creator npub. hearth builds its install-time display
-   (D006 §5).
-3. **[[A019]]:** see the tray and a notification on a real desktop
+1. **[[D003]] / [[A023]]** several identities in the app, and utility
+   keys (the identity tree). Four decisions in D003 wait on the user;
+   cinderapps' creator identity (superplan N001) waits on this.
+2. **[[A022]]** websites sign through the app: NIP-46 remote signer,
+   and "Open in persona" for solemn.network's signing steps.
+3. **[[A021]]** dogfood: sign persona's releases with a delegated
+   build key once A023 lands; `creator` in `release.json`.
+4. **[[A019]]:** see the tray and a notification on a real desktop
    (needs the user; WSL has no tray host).
+5. **[[A018]]**'s share flows inside the app.

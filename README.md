@@ -56,12 +56,6 @@ Everything in the app is also a command; `persona help` lists them all.
   claims are Bitcoin-timestamped (`ots stamp`, `ots upgrade`) and have
   a two-week challenge window; conflicts fail closed. While it runs,
   the app watches the relays for anyone trying to revoke your key.
-- **One key in the browser too (A020):** the persona signer extension
-  can sign for websites with the app's key, through a native messaging
-  host the app registers itself (`persona bridge register|unregister`).
-  You approve each request in the extension, the app has to be
-  unlocked, and it never signs a key revocation or successor claim for
-  a website. See [`extension/README.md`](extension/README.md).
 - **Creator-signed releases (A021):** `release sign` signs the hashes
   of a release's files as its creator; `release verify` (and the app's
   "Verify a download" panel) checks downloaded files against that
@@ -79,9 +73,10 @@ the risk of a tampered download; it doesn't remove it.
 
 ## Status
 
-The current release is **v0.1.3**. Identity, relative trust, recovery,
-revocation, payment (L402), the browser-extension signer and the
-desktop app are built and tested. The Bitcoin escrow layer is
+The current release is **v0.1.4**. Identity, relative trust, recovery,
+revocation, payment (L402) and the desktop app are built and tested.
+The browser-extension signer is discontinued: websites will reach the
+app's key through NIP-46 remote signing instead (planned). The Bitcoin escrow layer is
 implemented and proven against a real node, but isn't treated as
 mainnet-ready until it clears independent review. See the
 [status table](https://solemn.network/#status) for details.
@@ -118,7 +113,6 @@ release machine.
 - `internal/` — attestation, trust, recovery, revocation, OTS
   timestamps, release and build attestations, escrow, payment, and the
   local UI
-- `extension/` — the NIP-07 browser-extension signer
 - `site/` — solemn.network's pages; `deploy/` — how they're deployed
 - `plan/` — design and planning
 

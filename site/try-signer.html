@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Try the persona signer — persona</title>
-<meta name="description" content="A real, live test of the persona NIP-07 browser-extension signer — get your public key and sign a real event, right here.">
+<title>Test your signer — persona</title>
+<meta name="description" content="A real, live test of your NIP-07 signer — get your public key and sign a real event, right here.">
 <style>
   :root {
     color-scheme: light dark;
@@ -93,32 +93,31 @@
 <body>
 <div class="wrap">
   <p><a href="/">&larr; back to persona</a></p>
-  <h1>Try the persona signer, for real</h1>
+  <h1>Test your Nostr signer, for real</h1>
   <p class="lead">
     This page talks to <code>window.nostr</code> — the same standard
     interface (<a href="https://github.com/nostr-protocol/nips/blob/master/07.md">NIP-07</a>)
     any Nostr web client uses. Nothing here is a simulation: if you've
-    got the persona extension loaded, the button below triggers its
+    got a NIP-07 signer extension loaded, the buttons below trigger its
     real approval popup, and the signature you get back is checked
     right in this page, independently, with no server round trip.
   </p>
 
   <div class="card" id="check-card">
-    <h2>1. Extension check</h2>
+    <h2>1. Signer check</h2>
     <p id="check-status">Checking for <code>window.nostr</code>…</p>
   </div>
 
   <div class="card">
     <h2>2. Get your public key</h2>
-    <p>Asks the extension who you are. Approving this will show you
-    which persona you're acting as.</p>
+    <p>Asks your signer who you are.</p>
     <button class="btn" id="btn-pubkey">Get public key</button>
     <div id="pubkey-result"></div>
   </div>
 
   <div class="card">
     <h2>3. Sign a real event</h2>
-    <p>Builds a real, unsigned Nostr event and asks the extension to
+    <p>Builds a real, unsigned Nostr event and asks your signer to
     sign it. The signature is then verified independently, in this
     page's own JavaScript — not assumed valid just because the
     extension returned something.</p>
@@ -127,8 +126,8 @@
   </div>
 
   <footer>
-    No extension yet? <a href="https://github.com/lnd3/persona/tree/main/extension">build and load it unpacked</a> —
-    see that folder's own README. Nothing you sign here is published
+    persona's own browser extension is discontinued; the persona app will
+    sign for websites through NIP-46 instead (planned). Nothing you sign here is published
     anywhere; this page only reads the result back to show you.
   </footer>
 </div>
@@ -149,7 +148,7 @@
   if (window.nostr && typeof window.nostr.getPublicKey === "function") {
     checkStatus.innerHTML = `<span class="status ok">✓ window.nostr is present — a signer extension is active.</span>`;
   } else {
-    checkStatus.innerHTML = `<span class="status warn">✗ No window.nostr found. Install/load the persona extension first (see the link below), then reload this page.</span>`;
+    checkStatus.innerHTML = `<span class="status warn">✗ No window.nostr found. Load a NIP-07 signer extension first, then reload this page.</span>`;
     btnPubkey.disabled = true;
     btnSign.disabled = true;
   }

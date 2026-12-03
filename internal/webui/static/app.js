@@ -87,11 +87,6 @@ function render(st) {
   $("alerts").hidden = alerts.length === 0;
   fill($("alert-list"), alerts.map(finding));
   fill($("advice"), (st.advice || []).map((a) => li(a)));
-
-  const bridged = st.bridged || [];
-  $("bridge").hidden = bridged.length === 0;
-  fill($("bridge-list"), bridged.map((b) =>
-    li(new Date(b.at).toLocaleString() + " · " + b.origin + " · kind " + b.kind + " · " + b.id.slice(0, 16) + "…")));
 }
 
 async function refreshState() {

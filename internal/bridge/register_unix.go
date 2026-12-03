@@ -9,9 +9,8 @@ import (
 )
 
 // chromiumBases are the profile folders of the Chromium-family browsers
-// that read per-user native messaging manifests (Chrome, Chromium,
-// Brave, Edge, Vivaldi). Snap and Flatpak browsers can't start native
-// hosts at all.
+// where v0.1.4 wrote its manifest (Chrome, Chromium, Brave, Edge,
+// Vivaldi).
 func chromiumBases() []string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -42,23 +41,8 @@ func chromiumBases() []string {
 	}
 }
 
-// Register writes the host manifest for exe into every installed
-// browser's folder and returns where it wrote. With no browser found
-// it writes nothing and returns no error.
-func Register(exe string) ([]string, error) {
-	m := NewManifest(exe)
-	var wrote []string
-	for _, d := range browserDirs(chromiumBases()) {
-		p, err := WriteManifest(d, m)
-		if err != nil {
-			return wrote, err
-		}
-		wrote = append(wrote, p)
-	}
-	return wrote, nil
-}
-
-// Unregister removes the host manifest from every browser's folder.
+// Unregister removes the v0.1.4 host manifest from every browser's
+// folder and returns what it removed.
 func Unregister() ([]string, error) {
 	var dirs []string
 	for _, b := range chromiumBases() {

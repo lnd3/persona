@@ -9,7 +9,6 @@ package webui
 // open.go.
 
 import (
-	"bytes"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -105,11 +104,7 @@ func (s *Server) handleOwnerQuit(w http.ResponseWriter, r *http.Request) {
 // ErrNotRunning means no persona UI answered.
 var ErrNotRunning = errors.New("persona isn't running; start it with: persona ui")
 
-func ask(dir, path string) (int, []byte, error) { return askBody(dir, path, nil) }
-
-// askBody POSTs body (JSON, or nothing) to the running server as its
-// owner.
-func askBody(dir, path string, body []byte) (int, []byte, error) {
+func ask(dir, path string) (int, []byte, error) {
 	raw, err := os.ReadFile(OwnerPath(dir))
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil, ErrNotRunning
@@ -121,18 +116,15 @@ func askBody(dir, path string, body []byte) (int, []byte, error) {
 	if err := json.Unmarshal(raw, &info); err != nil || info.Addr == "" || info.Key == "" {
 		return 0, nil, fmt.Errorf("%s is damaged; restart persona ui", OwnerPath(dir))
 	}
-	req, _ := http.NewRequest(http.MethodPost, "http://"+info.Addr+path, bytes.NewReader(body))
+	req, _ := http.NewRequest(http.MethodPost, "http://"+info.Addr+path, nil)
 	req.Header.Set(ownerHeader, info.Key)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
 	res, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
 	if err != nil {
 		return 0, nil, ErrNotRunning // a file left behind by a server that was killed
 	}
 	defer res.Body.Close()
-	out, _ := io.ReadAll(io.LimitReader(res.Body, 2<<20))
-	return res.StatusCode, out, nil
+	body, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+	return res.StatusCode, body, nil
 }
 
 // LaunchLink asks the running server for a fresh launch link.

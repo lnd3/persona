@@ -10,12 +10,11 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// On Windows the browser finds the manifest through a registry value
-// under HKEY_CURRENT_USER (no admin rights needed) naming the file.
+// On Windows v0.1.4 wrote a registry value under HKEY_CURRENT_USER
+// naming the manifest file.
 
-// registryKeys are the Chromium-family browsers' per-user native
-// messaging keys (Chrome, Chromium, Edge, Brave, Vivaldi). Brave and
-// Vivaldi also read Chrome's.
+// registryKeys are the per-user keys v0.1.4 created (Chrome,
+// Chromium, Edge, Brave, Vivaldi).
 var registryKeys = []string{
 	`Software\Google\Chrome\NativeMessagingHosts\` + Name,
 	`Software\Chromium\NativeMessagingHosts\` + Name,
@@ -24,41 +23,13 @@ var registryKeys = []string{
 	`Software\Vivaldi\NativeMessagingHosts\` + Name,
 }
 
-// manifestDir is where the one manifest file lives: persona's own
-// per-user folder, which hearth never touches.
+// manifestDir is where v0.1.4 kept the manifest file.
 func manifestDir() (string, error) {
 	cfg, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(cfg, "persona"), nil
-}
-
-// Register writes the host manifest for exe and points every
-// browser's registry key at it.
-func Register(exe string) ([]string, error) {
-	dir, err := manifestDir()
-	if err != nil {
-		return nil, err
-	}
-	path, err := WriteManifest(dir, NewManifest(exe))
-	if err != nil {
-		return nil, err
-	}
-	wrote := []string{path}
-	for _, k := range registryKeys {
-		key, _, err := registry.CreateKey(registry.CURRENT_USER, k, registry.SET_VALUE)
-		if err != nil {
-			return wrote, err
-		}
-		err = key.SetStringValue("", path)
-		key.Close()
-		if err != nil {
-			return wrote, err
-		}
-		wrote = append(wrote, `HKCU\`+k)
-	}
-	return wrote, nil
 }
 
 // Unregister removes the registry keys and the manifest file.

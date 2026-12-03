@@ -5,7 +5,7 @@ status: DONE
 design: D001
 project: P001
 created: 2026-10-19
-updated: 2026-10-22
+updated: 2026-12-03
 ---
 
 ## Context
@@ -388,3 +388,10 @@ text (`build e361bcc · ...`) confirming it was genuinely built from
 current committed source, not a stale cached build. `release/` is
 gitignored — a build artifact, regenerated on demand, never
 committed.
+
+2026-12-03 — **Discontinued** (the user). The open tasks above (Firefox,
+store, NIP-46 in the extension, nip04/nip44) won't be done. `extension/`
+is removed from the repository; git history keeps it. The app signs
+for websites instead, through NIP-46 ([[A022]]). solemn.network's pages
+still work with any NIP-07 signer.
+

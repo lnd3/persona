@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lnd3/persona/internal/bridge"
 	"github.com/lnd3/persona/internal/tray"
 	"github.com/lnd3/persona/internal/watch"
 	"github.com/lnd3/persona/internal/webui"
@@ -212,7 +213,15 @@ func (a *app) runUI(c *common, addr string, openBrowser, useTray bool, every tim
 		ln.Close()
 		return err
 	}
-	registerBridge()
+	// v0.1.4 registered a browser extension host (A020, discontinued);
+	// take it out again. Nothing depends on this succeeding.
+	if removed, err := bridge.Unregister(); err != nil {
+		log.Printf("removing the old browser extension host: %v", err)
+	} else {
+		for _, r := range removed {
+			log.Printf("removed the old browser extension host: %s", r)
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan struct{})

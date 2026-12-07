@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-03 17:44:48 UTC*
+*Last updated: 2026-12-07 15:59:16 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -28,7 +28,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | --- | --- | --- | --- | --- |
 | [D001](designs/D001-persona-attestation-recovery-protocol.md) | Persona identity protocol — Nostr-based keys, peer attestation, social recovery | DONE | P001 | (link if applicable) |
 | [D002](designs/D002-key-revocation-and-migration.md) | Key revocation and migration — self-revocation, guardian-quorum migration, a chain any reader can follow from the old npub | IN_PROGRESS | P001 | (link if applicable) |
-| [D003](designs/D003-identities-and-utility-keys.md) | Several identities in one app, and utility keys - purpose-limited, time-limited keys an identity delegates to, forming a tree any reader can check | PLANNING | P001 | (link if applicable) |
+| [D003](designs/D003-identities-and-utility-keys.md) | Several identities in one app, and grants - decentralized permission control by two-way attestation (time-limited capabilities, attenuated down a chain, withdrawable) | IN_PROGRESS | P001 | (link if applicable) |
 
 ---
 
@@ -58,7 +58,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [A020](actions/A020-extension-app-signing-bridge.md) | Extension ↔ installed app signing bridge (one key, not two) | CANCELLED | D001 | TBD |
 | [A021](actions/A021-creator-signed-releases-and-release-verification.md) | Creator-signed releases and a release verification procedure (who made it, who reproduced it, is the creator's key still good) | IN_PROGRESS | D001 | TBD |
 | [A022](actions/A022-websites-sign-through-the-app.md) | Websites sign through the app - NIP-46 remote signing, and solemn.network's signing steps opened in the app | PLANNING | D001 | TBD |
-| [A023](actions/A023-identities-and-utility-keys.md) | Several identities in the app, and utility keys delegated by them (D003) | PLANNING | D003 | TBD |
+| [A023](actions/A023-identities-and-utility-keys.md) | Several identities in the app, and grants - two-way attested, time-limited, withdrawable capabilities (D003) | IN_PROGRESS | D003 | TBD |
 
 ---
 

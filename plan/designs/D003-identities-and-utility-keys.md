@@ -205,6 +205,32 @@ Both are lookups by known authors, which relays index.
 5. **Withdrawal of some or all capabilities** ("depermission", the
    user's addition), by any grantor up the chain or the grantee.
 
+## Open: thresholds (co-signing), raised by the user 2026-12-07
+
+Several identities can grant the same key (A -> U, B -> U), with the
+same or unrelated capabilities. Each grant is its own branch: it counts
+only for its own grantor, is withdrawn on its own, and a withdrawal
+from above counts on its branch only. Should a permission need n
+co-signatures before it's trusted? Two different things, guarding
+against different thefts:
+
+- **k of n grantors** (U counts for a group only once k of its members
+  granted it): guards against one member's identity key being stolen
+  and used to authorize a rogue key.
+- **k of n signers per act** (a release counts only when k different
+  keys, each holding the capability, signed the same release): guards
+  against one utility key being stolen. Utility keys sit on build
+  machines and are the likelier theft; signers on separate machines
+  that rebuild independently also show the build reproduces.
+
+Proposal, awaiting the user: a threshold is the **reader's policy**,
+never baked into grants (trust is relative to the viewer, per
+CLAUDE.md): `--root A --root B --need 2` and the same in the app's
+verify panel. A group that wants readers to agree on its policy
+publishes it as a claim signed by each member (the recovery guardians'
+pattern), and readers may adopt it. Per-act co-signing first, since it
+needs nothing new on the signing side.
+
 ## Also
 
 Relays can't filter on `claim_type` (a multi-letter tag). Every claim
@@ -224,3 +250,7 @@ one year / 3 deep, and mutual attestation for consent. They widened it
 to decentralized permission control: capabilities beyond claim types,
 and withdrawal of some or all of them. Reworked from "delegation" to
 grants, acceptances and withdrawals.
+
+2026-12-07 — The app shows the tree: grants held (up to the roots) and
+given (down to sub-grants), several grantors per key, withdrawals from
+above. The user raised thresholds; see "Open: thresholds".

@@ -46,8 +46,9 @@ build machine ([[A021]]) wait on it. Decisions made by the user
       held (give, accept, withdraw all or one capability); watch covers
       every key and reports grants you didn't make; the app finishes
       timestamps itself. Export stays in the CLI (`keys export`)
-- [ ] App: show a grant's whole chain (sub-grants below a utility key),
+- [x] App: show a grant's whole chain (sub-grants below a utility key),
       and withdraw a sub-grant from a grantor above it
+- [ ] Thresholds (D003 "Open: thresholds"): the user to decide
 - [ ] Release machine: a utility key for persona's releases; persona's
       `release.json` gets `creator`; sign a real release with it
 - [ ] Tell superplan the design's id (reply to
@@ -146,3 +147,22 @@ several identities in the keystore and CLI.
   stamping fails). Seven mutations, all caught. Driven in real Chromium
   against a local relay and the real OpenTimestamps calendars: the
   whole flow, no page errors.
+
+2026-12-07 — The grant tree in the app.
+- **`grant.Tree`:** the grants above a key (up to 3, to its roots) and
+  below it (sub-grants, only under accepted grants, up to 3). Each node
+  knows whose withdrawal counts on its path: its grantee, its grantor
+  and every grantor above it, so a withdrawal shows on its own branch
+  only. A key with grants from several identities shows each as its
+  own branch.
+- **App:** "Held" and "Given" as nested lists. Withdraw works anywhere
+  the acting key's withdrawal counts (a sub-grant below its own grant);
+  anywhere else it's refused (403). A branch whose grant doesn't allow
+  granting further is marked: the grant below it doesn't count for that
+  grantor (the checker already refused it; the tree didn't show why).
+- **Tests:** A -> U, B -> U, U -> V from every key's side; one branch
+  withdrawn, the other standing; withdrawal from above seen from below;
+  a stranger's withdrawal ignored; nothing below an unaccepted grant.
+  Mutation-checked (one survivor: the per-event author check, a guard
+  against relays returning others' events, which the fake relay never
+  does). Driven in Chromium against a local relay: no page errors.

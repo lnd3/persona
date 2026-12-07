@@ -88,7 +88,13 @@
     <p class="muted">A grant lets another key act for the key you're acting as, for named purposes and a
       limited time. It counts only once that key accepts, and either side can withdraw it. A grant can
       never revoke a key, name a successor or touch recovery.</p>
-    <ul id="grant-list"></ul>
+    <h3>Held: where this key's authority comes from</h3>
+    <ul id="grant-up" class="tree"></ul>
+    <h3>Given: what this key handed on</h3>
+    <ul id="grant-down" class="tree"></ul>
+    <p class="muted">A key can hold grants from several identities; each counts only for the identity that
+      gave it, and is withdrawn on its own. A grantor can withdraw anything below its own grant; such a
+      withdrawal counts on its branch only.</p>
     <button id="grants-refresh" type="button">Refresh</button>
     <details>
       <summary>Give a grant</summary>

@@ -157,13 +157,20 @@ async function actAs(label) {
   try { render(await api("/api/act-as", { label })); showError(""); } catch (e) { showError(e.message); }
 }
 
-function grantItem(g) {
+function keyName(label, npub) {
+  return label || npub.slice(0, 16) + "…";
+}
+
+// grantItem renders g; blocked names the grantor whose grant (next to
+// g in the tree) doesn't allow granting further, so g's branch doesn't
+// reach it.
+function grantItem(g, blocked, up) {
   const el = document.createElement("li");
-  const who = g.other_label ? g.other_label + " (" + g.other.slice(0, 16) + "…)" : g.other;
+  const from = keyName(g.from_label, g.from), to = keyName(g.to_label, g.to);
   const head = document.createElement("div");
   head.className = "row";
   const active = g.accepted && !g.withdrawn && !g.expired;
-  head.append(span((g.gave ? "Gave to " : "Holds from ") + who),
+  head.append(span(from + " → " + to),
     span(g.state, "tag " + (active ? "ok" : g.withdrawn || g.expired ? "bad" : "")));
   const meta = document.createElement("div");
   meta.className = "muted";
@@ -173,20 +180,38 @@ function grantItem(g) {
   fill(caps, g.capabilities.map((c, i) => g.partly[i] ? li("withdrawn: " + c, "muted") : li("may: " + c)));
   const acts = document.createElement("div");
   acts.className = "row";
-  if (!g.gave && !g.accepted && !g.withdrawn && !g.expired) {
+  if (g.can_accept) {
     acts.append(button("Accept", () => grantAction("/api/grant/accept", { id: g.id },
-      "Accept this grant? Your key then acts for " + who + " within it.")));
+      "Accept this grant? This key then acts for " + from + " within it.")));
   }
-  if (!g.withdrawn && !g.expired) {
-    acts.append(button(g.gave ? "Withdraw" : "Give up", () => grantAction("/api/grant/withdraw", { id: g.id },
-      g.gave ? "Withdraw this grant? Anything signed under it after the withdrawal stops counting."
-        : "Give up this grant? You won't act for " + who + " under it any more.")));
-    if (g.capabilities.length > 1) {
+  if (g.can_withdraw) {
+    const mine = g.to === state.npub;
+    acts.append(button(mine ? "Give up" : "Withdraw", () => grantAction("/api/grant/withdraw", { id: g.id },
+      mine ? "Give up this grant? This key won't act for " + from + " under it any more."
+        : "Withdraw " + from + "'s grant to " + to + "? Anything signed under it after the withdrawal stops counting" +
+          (g.depth > 1 ? " on this branch." : "."))));
+    const live = g.capabilities.filter((_, i) => !g.partly[i]);
+    if (live.length > 1) {
       g.capabilities.forEach((c, i) => g.partly[i] || acts.append(button("Withdraw “" + c + "”", () =>
         grantAction("/api/grant/withdraw", { id: g.id, can: [capText(g.caps[i])] }, "Withdraw only “" + c + "”?"))));
     }
   }
-  el.append(head, meta, caps, acts);
+  el.append(head, meta, caps);
+  if (blocked) {
+    el.append(span(up
+      ? "This grant doesn't let " + to + " grant further, so the grant below doesn't count for " + from + "."
+      : "Doesn't count for " + blocked + ": its grant above doesn't allow granting further.", "bad"));
+  }
+  el.append(acts);
+  if (g.next && g.next.length) {
+    const sub = document.createElement("ul");
+    sub.className = "tree";
+    // Below a grant (given): its sub-grants need it to allow granting on.
+    // Above (held): each higher grant must allow granting on to reach.
+    fill(sub, g.next.map((n) => up ? grantItem(n, !n.onward && keyName(n.from_label, n.from), true)
+      : grantItem(n, !g.onward && keyName(g.from_label, g.from), false)));
+    el.append(sub);
+  }
   return el;
 }
 
@@ -224,9 +249,11 @@ async function refreshGrants() {
   btn.disabled = true;
   try {
     const data = await api("/api/grants");
-    fill($("grant-list"), data.grants.length ? data.grants.map(grantItem) : [li("No grants given or held.", "muted")]);
+    fill($("grant-up"), data.up.length ? data.up.map((g) => grantItem(g, false, true)) : [li("None.", "muted")]);
+    fill($("grant-down"), data.down.length ? data.down.map((g) => grantItem(g, false, false)) : [li("None.", "muted")]);
   } catch (e) {
-    fill($("grant-list"), [li("Couldn't fetch: " + e.message, "bad")]);
+    fill($("grant-up"), [li("Couldn't fetch: " + e.message, "bad")]);
+    fill($("grant-down"), []);
   } finally {
     btn.disabled = false;
   }

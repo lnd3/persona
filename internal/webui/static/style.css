@@ -55,8 +55,11 @@ label.wide input { width: 100%; }
 @media (max-width: 520px) { dl { grid-template-columns: 1fr; } }
 label.inline { flex-direction: row; align-items: center; gap: 6px; }
 select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
-.keys > li, #grant-list > li { list-style: none; border-bottom: 1px solid var(--line); padding: 6px 0; }
-.keys, #grant-list { padding-left: 0; }
+.keys > li, .tree li { list-style: none; border-bottom: 1px solid var(--line); padding: 6px 0; }
+.keys, .tree { padding-left: 0; }
+.tree .tree { padding-left: 18px; border-left: 2px solid var(--line); margin-left: 4px; }
+.tree li:last-child { border-bottom: 0; }
+h3 { font-size: 14px; margin: 12px 0 2px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .caps { margin: 2px 0 4px; }
 details { margin-top: 10px; }

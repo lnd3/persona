@@ -410,9 +410,12 @@ func (s *Server) actingEntry() (keyring.Entry, *keystore.Record, error) {
 
 type grantView struct {
 	ID           string             `json:"id"`
-	Gave         bool               `json:"gave"`
-	Other        string             `json:"other"`       // npub of the grantee (gave) or grantor
-	OtherLabel   string             `json:"other_label"` // its label, if it's a key here
+	Depth        int                `json:"depth"`
+	Gave         bool               `json:"gave"` // in the tree below the acting key
+	From         string             `json:"from"` // grantor npub
+	FromLabel    string             `json:"from_label,omitempty"`
+	To           string             `json:"to"` // grantee npub
+	ToLabel      string             `json:"to_label,omitempty"`
 	Label        string             `json:"label"`
 	Capabilities []string           `json:"capabilities"`
 	Caps         []grant.Capability `json:"caps"`
@@ -422,44 +425,59 @@ type grantView struct {
 	Accepted     bool               `json:"accepted"`
 	Withdrawn    bool               `json:"withdrawn"`
 	Expired      bool               `json:"expired"`
+	CanWithdraw  bool               `json:"can_withdraw"` // the acting key's withdrawal would count
+	CanAccept    bool               `json:"can_accept"`
+	Onward       bool               `json:"onward"` // lets its grantee grant further
+	Next         []grantView        `json:"next"`
 }
 
+func (s *Server) grantViews(ns []grant.Node, me string, labels map[string]string) []grantView {
+	out := []grantView{}
+	for _, n := range ns {
+		_, until := n.Value.Window()
+		v := grantView{ID: n.Event.ID, Depth: n.Depth, Gave: n.Gave, From: npub(n.Grantor), FromLabel: labels[n.Grantor],
+			To: npub(n.Grantee), ToLabel: labels[n.Grantee], Label: n.Value.Label, Caps: n.Value.Capabilities,
+			NotAfter: until.Format(time.RFC3339), State: n.State(), Accepted: n.Accepted, Withdrawn: n.Withdrawn,
+			Expired: n.Expired, Next: s.grantViews(n.Next, me, labels)}
+		v.CanWithdraw = !n.Withdrawn && !n.Expired && slices.Contains(n.Withdrawers, me)
+		v.CanAccept = n.Grantee == me && !n.Accepted && !n.Withdrawn && !n.Expired
+		v.Onward = n.Onward() && !n.Withdrawn
+		for _, c := range n.Value.Capabilities {
+			v.Capabilities = append(v.Capabilities, c.String())
+			v.Partly = append(v.Partly, slices.ContainsFunc(n.Partly, c.Equal))
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func (s *Server) labels() map[string]string {
+	out := map[string]string{}
+	for _, e := range s.entries() {
+		if e.PubKey != "" {
+			out[e.PubKey] = e.Label
+		}
+	}
+	return out
+}
+
+// handleGrants returns the acting key's tree: the grants above it
+// (where its authority comes from) and below it (what it handed on).
 func (s *Server) handleGrants(w http.ResponseWriter, r *http.Request) {
 	me := s.currentKey()
 	if me == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"grants": []grantView{}})
+		writeJSON(w, http.StatusOK, map[string]any{"up": []grantView{}, "down": []grantView{}})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.Timeout)
 	defer cancel()
-	list, err := grant.List(ctx, s.cfg.Events, me, s.cfg.Now())
+	up, down, err := grant.Tree(ctx, s.cfg.Events, me, s.cfg.Now())
 	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	labels := map[string]string{}
-	for _, e := range s.entries() {
-		if e.PubKey != "" {
-			labels[e.PubKey] = e.Label
-		}
-	}
-	out := []grantView{}
-	for _, l := range list {
-		other := l.Grantor
-		if l.Gave {
-			other = l.Grantee
-		}
-		_, until := l.Value.Window()
-		v := grantView{ID: l.Event.ID, Gave: l.Gave, Other: npub(other), OtherLabel: labels[other], Label: l.Value.Label,
-			Caps: l.Value.Capabilities, NotAfter: until.Format(time.RFC3339), State: l.State(),
-			Accepted: l.Accepted, Withdrawn: l.Withdrawn, Expired: l.Expired}
-		for _, c := range l.Value.Capabilities {
-			v.Capabilities = append(v.Capabilities, c.String())
-			v.Partly = append(v.Partly, slices.ContainsFunc(l.Partly, c.Equal))
-		}
-		out = append(out, v)
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"grants": out})
+	labels := s.labels()
+	writeJSON(w, http.StatusOK, map[string]any{"up": s.grantViews(up, me, labels), "down": s.grantViews(down, me, labels)})
 }
 
 // handleGrant gives a grant from the acting key. A grantee that's a
@@ -548,20 +566,21 @@ func (s *Server) handleGrant(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// findListed looks up a grant the acting key gave or holds.
-func (s *Server) findListed(ctx context.Context, me, id string) (grant.Listed, error) {
+// findNode looks up a grant in the acting key's tree.
+func (s *Server) findNode(ctx context.Context, me, id string) (grant.Node, error) {
 	c, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	defer cancel()
-	list, err := grant.List(c, s.cfg.Events, me, s.cfg.Now())
+	up, down, err := grant.Tree(c, s.cfg.Events, me, s.cfg.Now())
 	if err != nil {
-		return grant.Listed{}, err
+		return grant.Node{}, err
 	}
-	for _, l := range list {
-		if l.Event.ID == id {
-			return l, nil
-		}
+	if n, ok := grant.Find(down, id); ok {
+		return n, nil
 	}
-	return grant.Listed{}, errors.New("that grant wasn't found on the relays for this key")
+	if n, ok := grant.Find(up, id); ok {
+		return n, nil
+	}
+	return grant.Node{}, errors.New("that grant wasn't found on the relays in this key's tree")
 }
 
 func (s *Server) handleGrantAccept(w http.ResponseWriter, r *http.Request) {
@@ -577,7 +596,7 @@ func (s *Server) handleGrantAccept(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, err.Error())
 		return
 	}
-	l, err := s.findListed(r.Context(), key.Persona.PublicKey, req.ID)
+	l, err := s.findNode(r.Context(), key.Persona.PublicKey, req.ID)
 	if err != nil {
 		fail(w, http.StatusNotFound, err.Error())
 		return
@@ -595,9 +614,9 @@ func (s *Server) handleGrantAccept(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"accept": pv})
 }
 
-// handleGrantWithdraw withdraws some (can) or all of a grant the
-// acting key gave or holds. (A grantor further up the chain may too;
-// that's the CLI's grant withdraw.)
+// handleGrantWithdraw withdraws some (can) or all of a grant in the
+// acting key's tree that its withdrawal counts for: one it gave or
+// holds, or a sub-grant below one it gave.
 func (s *Server) handleGrantWithdraw(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID  string   `json:"id"`
@@ -612,9 +631,13 @@ func (s *Server) handleGrantWithdraw(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, err.Error())
 		return
 	}
-	l, err := s.findListed(r.Context(), key.Persona.PublicKey, req.ID)
+	l, err := s.findNode(r.Context(), key.Persona.PublicKey, req.ID)
 	if err != nil {
 		fail(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if !slices.Contains(l.Withdrawers, key.Persona.PublicKey) {
+		fail(w, http.StatusForbidden, "only the grantee or a grantor at or above a grant can withdraw it")
 		return
 	}
 	var caps []grant.Capability

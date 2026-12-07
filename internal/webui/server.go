@@ -32,11 +32,9 @@ import (
 	"embed"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"io"
 	"io/fs"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -44,7 +42,8 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
-	"github.com/lnd3/persona/internal/identity"
+	"github.com/lnd3/persona/internal/grant"
+	"github.com/lnd3/persona/internal/keyring"
 	"github.com/lnd3/persona/internal/keystore"
 	"github.com/lnd3/persona/internal/ots"
 	"github.com/lnd3/persona/internal/relays"
@@ -78,6 +77,15 @@ type Config struct {
 	// OnAlert is called when a check finds alerts it hadn't reported
 	// before in this run: the tray notifies and changes its tooltip.
 	OnAlert func(watch.Report)
+	// OnForeign is called when a check finds grants signed by your keys
+	// that this computer didn't sign, n of them, newly in this run.
+	OnForeign func(n int)
+	// Events is where grants are read (relays by default; tests swap
+	// it). Publish sends an event to the relays and Stamp asks the
+	// OpenTimestamps calendars for a proof (tests swap both).
+	Events  grant.ListSource
+	Publish func(context.Context, *nostr.Event) ([]relays.Result, error)
+	Stamp   func(ctx context.Context, eventID string) ([]byte, error)
 	// Verify runs "Verify a download" (relays and mempool.space headers
 	// by default; tests swap it).
 	Verify VerifyFunc
@@ -97,11 +105,14 @@ type Server struct {
 	launch   string // one-time launch token; empty once used
 	ownerKey string // what `persona open|quit` must show; see owner.go
 	sessions map[string]bool
-	key      *keystore.Record // unlocked key, nil when locked
+	keys     map[string]*keystore.Record // unlocked keys by label
+	acting   string                      // the label the page acts as
 	active   time.Time
 	report   *watch.Report
 	watchErr string
 	notified []string // alert event ids last reported through OnAlert
+	foreign  []foreignView
+	foreignN []string // foreign grant ids last reported through OnForeign
 	checking bool
 }
 
@@ -126,6 +137,22 @@ func New(cfg Config, addr string) (*Server, string, error) {
 	if cfg.Source == nil {
 		cfg.Source = revocation.RelaySource{URLs: cfg.Relays}
 	}
+	if cfg.Events == nil {
+		if ls, ok := cfg.Source.(grant.ListSource); ok {
+			cfg.Events = ls
+		} else {
+			cfg.Events = revocation.RelaySource{URLs: cfg.Relays}
+		}
+	}
+	if cfg.Publish == nil {
+		urls := cfg.Relays
+		cfg.Publish = func(ctx context.Context, evt *nostr.Event) ([]relays.Result, error) {
+			return relays.Publish(ctx, evt, urls)
+		}
+	}
+	if cfg.Stamp == nil {
+		cfg.Stamp = func(ctx context.Context, id string) ([]byte, error) { return ots.Stamp(ctx, id, ots.Calendars) }
+	}
 	if cfg.Verify == nil {
 		cfg.Verify = RelayVerify(cfg.Relays, ots.DefaultEsplora)
 	}
@@ -134,7 +161,8 @@ func New(cfg Config, addr string) (*Server, string, error) {
 		return nil, "", err
 	}
 	sub, _ := fs.Sub(static, "static")
-	s := &Server{cfg: cfg, addr: addr, static: http.FileServerFS(sub), launch: tok, sessions: map[string]bool{}}
+	s := &Server{cfg: cfg, addr: addr, static: http.FileServerFS(sub), launch: tok, sessions: map[string]bool{},
+		keys: map[string]*keystore.Record{}, acting: keyring.Main}
 	return s, s.link(tok), nil
 }
 
@@ -163,15 +191,15 @@ func (s *Server) FreshLink() (string, error) {
 // Lock forgets the unlocked key.
 func (s *Server) Lock() {
 	s.mu.Lock()
-	s.key = nil
+	s.keys = map[string]*keystore.Record{}
 	s.mu.Unlock()
 }
 
 // LockIfIdle locks when nothing has been asked for in cfg.Idle.
 func (s *Server) LockIfIdle() {
 	s.mu.Lock()
-	if s.key != nil && s.cfg.Now().Sub(s.active) >= s.cfg.Idle {
-		s.key = nil
+	if len(s.keys) > 0 && s.cfg.Now().Sub(s.active) >= s.cfg.Idle {
+		s.keys = map[string]*keystore.Record{}
 	}
 	s.mu.Unlock()
 }
@@ -223,6 +251,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleCreate(w, r)
 	case r.URL.Path == "/api/unlock" && r.Method == http.MethodPost:
 		s.handleUnlock(w, r)
+	case r.URL.Path == "/api/keys/new" && r.Method == http.MethodPost:
+		s.handleNewKey(w, r)
+	case r.URL.Path == "/api/act-as" && r.Method == http.MethodPost:
+		s.handleActAs(w, r)
+	case r.URL.Path == "/api/grants" && r.Method == http.MethodGet:
+		s.handleGrants(w, r)
+	case r.URL.Path == "/api/grant" && r.Method == http.MethodPost:
+		s.handleGrant(w, r)
+	case r.URL.Path == "/api/grant/accept" && r.Method == http.MethodPost:
+		s.handleGrantAccept(w, r)
+	case r.URL.Path == "/api/grant/withdraw" && r.Method == http.MethodPost:
+		s.handleGrantWithdraw(w, r)
 	case r.URL.Path == "/api/lock" && r.Method == http.MethodPost:
 		s.Lock()
 		w.WriteHeader(http.StatusNoContent)
@@ -296,24 +336,6 @@ func readJSON(r *http.Request, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-type stateResp struct {
-	Version    string      `json:"version"`
-	Keystore   string      `json:"keystore"`
-	Exists     bool        `json:"exists"`
-	Unlocked   bool        `json:"unlocked"`
-	Npub       string      `json:"npub,omitempty"`
-	Generation uint64      `json:"generation,omitempty"`
-	Created    string      `json:"created,omitempty"`
-	Watched    []string    `json:"watched"` // npubs
-	Report     *reportView `json:"report,omitempty"`
-	WatchErr   string      `json:"watch_error,omitempty"`
-	Checking   bool        `json:"checking"`
-	EveryMin   int         `json:"watch_every_minutes"`
-	IdleMin    int         `json:"idle_minutes"`
-	Relays     []string    `json:"relays"`
-	Advice     []string    `json:"advice,omitempty"`
-}
-
 type reportView struct {
 	Checked  string        `json:"checked"`
 	Alerts   int           `json:"alerts"`
@@ -344,105 +366,8 @@ var ContestAdvice = []string{
 	"A contested succession gives the identity to nobody; you then rebuild from re-attestation.",
 }
 
-func (s *Server) state() stateResp {
-	keys, _ := watch.Keys(s.cfg.Keystore.Path)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	st := stateResp{Version: s.cfg.Version, Keystore: s.cfg.Keystore.Path, Exists: s.cfg.Keystore.Exists(),
-		Unlocked: s.key != nil, WatchErr: s.watchErr, Checking: s.checking, Relays: s.cfg.Relays,
-		EveryMin: int(s.cfg.WatchEvery / time.Minute), IdleMin: int(s.cfg.Idle / time.Minute), Watched: []string{}}
-	for _, k := range keys {
-		st.Watched = append(st.Watched, npub(k))
-	}
-	if s.key != nil {
-		st.Npub = npub(s.key.Persona.PublicKey)
-		st.Generation = s.key.Generation
-		st.Created = s.key.Created.UTC().Format(time.RFC3339)
-	} else if cur := watch.Current(s.cfg.Keystore.Path); cur != "" {
-		st.Npub = npub(cur) // the key last unlocked; shown while locked
-	}
-	if rep := s.report; rep != nil {
-		v := &reportView{Checked: rep.Checked.UTC().Format(time.RFC3339), Alerts: rep.Alerts(), Findings: []findingView{}}
-		for _, f := range rep.Findings {
-			v.Findings = append(v.Findings, findingView{Key: npub(f.Key), ClaimType: f.ClaimType,
-				Attester: npub(f.Attester), Value: f.Value, EventID: f.EventID, Mine: f.Mine})
-		}
-		st.Report = v
-		if v.Alerts > 0 {
-			st.Advice = ContestAdvice
-		}
-	}
-	return st
-}
-
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.state())
-}
-
-func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Passphrase string `json:"passphrase"`
-	}
-	if err := readJSON(r, &req); err != nil {
-		fail(w, http.StatusBadRequest, "bad request")
-		return
-	}
-	if len(req.Passphrase) < minPassBytes {
-		fail(w, http.StatusBadRequest, "use a passphrase of at least 8 characters")
-		return
-	}
-	if s.cfg.Keystore.Exists() {
-		fail(w, http.StatusConflict, "a key already exists in "+s.cfg.Keystore.Path)
-		return
-	}
-	p, err := identity.New()
-	if err != nil {
-		fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	rec := keystore.NewRecord(p)
-	if err := s.cfg.Keystore.Create([]byte(req.Passphrase), rec); err != nil {
-		fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	_ = watch.SaveKeys(s.cfg.Keystore.Path, p.PublicKey)
-	s.mu.Lock()
-	s.key = &rec
-	s.mu.Unlock()
-	s.handleState(w, r)
-}
-
-func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Passphrase string `json:"passphrase"`
-	}
-	if err := readJSON(r, &req); err != nil {
-		fail(w, http.StatusBadRequest, "bad request")
-		return
-	}
-	rec, err := s.cfg.Keystore.Unlock([]byte(req.Passphrase))
-	if errors.Is(err, keystore.ErrNotFound) {
-		fail(w, http.StatusNotFound, "no key yet")
-		return
-	}
-	if err != nil {
-		fail(w, http.StatusForbidden, "wrong passphrase")
-		return
-	}
-	keys := []string{rec.Persona.PublicKey}
-	// Archived generations (left by `persona migrate`) are watched too:
-	// right after a migration the old key is the one at risk.
-	archives, _ := filepath.Glob(s.cfg.Keystore.Path + ".gen*")
-	for _, f := range archives {
-		if old, err := (keystore.FileStore{Path: f}).Unlock([]byte(req.Passphrase)); err == nil {
-			keys = append(keys, old.Persona.PublicKey)
-		}
-	}
-	_ = watch.SaveKeys(s.cfg.Keystore.Path, keys[0], keys[1:]...)
-	s.mu.Lock()
-	s.key = &rec
-	s.mu.Unlock()
-	s.handleState(w, r)
 }
 
 type eventView struct {
@@ -480,18 +405,6 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"events": out, "rejected": got.Rejected})
 }
 
-// currentKey is the unlocked key, or else the newest one watched.
-func (s *Server) currentKey() string {
-	s.mu.Lock()
-	if s.key != nil {
-		pk := s.key.Persona.PublicKey
-		s.mu.Unlock()
-		return pk
-	}
-	s.mu.Unlock()
-	return watch.Current(s.cfg.Keystore.Path)
-}
-
 type relayResult struct {
 	Relay string `json:"relay"`
 	OK    bool   `json:"ok"`
@@ -518,11 +431,9 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if evt.Sig == "" {
-		s.mu.Lock()
-		key := s.key
-		s.mu.Unlock()
+		key := s.actingKey()
 		if key == nil {
-			fail(w, http.StatusForbidden, "unlock your key to sign")
+			fail(w, http.StatusForbidden, "unlock this key to sign")
 			return
 		}
 		if evt.CreatedAt == 0 {
@@ -542,7 +453,7 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.Timeout)
 	defer cancel()
-	res, err := relays.Publish(ctx, evt, s.cfg.Relays)
+	res, err := s.cfg.Publish(ctx, evt)
 	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
@@ -574,7 +485,7 @@ func (s *Server) Check(ctx context.Context) {
 		s.mu.Unlock()
 	}()
 
-	keys, err := watch.Keys(s.cfg.Keystore.Path)
+	keys, err := s.watchedKeys()
 	if err == nil && len(keys) == 0 {
 		return // nothing to watch until a key exists and has been unlocked once
 	}
@@ -601,6 +512,27 @@ func (s *Server) Check(ctx context.Context) {
 	if fresh && s.cfg.OnAlert != nil {
 		s.cfg.OnAlert(rep)
 	}
+
+	c, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	foreign, err := s.checkForeign(c)
+	cancel()
+	if err != nil {
+		return // the next check tries again; revocation results above stand
+	}
+	var fids []string
+	for _, f := range foreign {
+		fids = append(fids, f.EventID)
+	}
+	s.mu.Lock()
+	s.foreign = foreign
+	freshF := len(fids) > 0 && !slices.Equal(fids, s.foreignN)
+	if len(fids) > 0 {
+		s.foreignN = fids
+	}
+	s.mu.Unlock()
+	if freshF && s.cfg.OnForeign != nil {
+		s.cfg.OnForeign(len(fids))
+	}
 }
 
 // WatchLoop checks once shortly after start and then every
@@ -614,6 +546,7 @@ func (s *Server) WatchLoop(ctx context.Context) {
 			return
 		case <-t.C:
 			s.Check(ctx)
+			s.UpgradeTimestamps(ctx)
 			t.Reset(s.cfg.WatchEvery)
 		}
 	}

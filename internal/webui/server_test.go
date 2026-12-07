@@ -16,6 +16,7 @@ import (
 
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keystore"
+	"github.com/lnd3/persona/internal/relays"
 	"github.com/lnd3/persona/internal/release"
 	"github.com/lnd3/persona/internal/revocation"
 	"github.com/lnd3/persona/internal/watch"
@@ -34,21 +35,44 @@ func (f *fakeSource) About(context.Context, string) ([]*nostr.Event, error) {
 	return f.evs, nil
 }
 
+func (f *fakeSource) Authored(_ context.Context, k string) ([]*nostr.Event, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []*nostr.Event
+	for _, e := range f.evs {
+		if e.PubKey == k {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// publish is the fake relay: what's published can be read back.
+func (f *fakeSource) publish(_ context.Context, evt *nostr.Event) ([]relays.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.evs = append(f.evs, evt)
+	return []relays.Result{{Relay: "ws://fake"}}, nil
+}
+
 type env struct {
-	t      *testing.T
-	s      *Server
-	link   string
-	cookie *http.Cookie
-	now    time.Time
-	src    *fakeSource
-	alerts []watch.Report
+	t       *testing.T
+	s       *Server
+	link    string
+	cookie  *http.Cookie
+	now     time.Time
+	src     *fakeSource
+	alerts  []watch.Report
+	foreign []int
 }
 
 func newEnv(t *testing.T) *env {
 	e := &env{t: t, now: time.Unix(1_800_000_000, 0), src: &fakeSource{}}
 	ks := keystore.FileStore{Path: filepath.Join(t.TempDir(), "keystore.age"), WorkFactor: 10}
 	s, link, err := New(Config{Keystore: ks, Relays: []string{"ws://127.0.0.1:1"}, Version: "test",
-		Source: e.src, Timeout: time.Second, Now: func() time.Time { return e.now },
+		Source: e.src, Publish: e.src.publish, Timeout: time.Second,
+		Stamp:     func(context.Context, string) ([]byte, error) { return []byte("pending proof"), nil },
+		OnForeign: func(n int) { e.foreign = append(e.foreign, n) }, Now: func() time.Time { return e.now },
 		OnAlert: func(r watch.Report) { e.alerts = append(e.alerts, r) }}, addr)
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +218,7 @@ func TestCreateUnlockLockIdle(t *testing.T) {
 		t.Fatal("keystore not age-encrypted")
 	}
 	// The private key never appears in any response.
-	sk := e.s.key.Persona.PrivateKey
+	sk := e.s.actingKey().Persona.PrivateKey
 	for _, p := range []string{"/api/state"} {
 		if strings.Contains(e.do(http.MethodGet, p, "", nil).Body.String(), sk) {
 			t.Fatalf("%s leaks the key", p)
@@ -263,7 +287,7 @@ func TestWatchAlertsOncePerNewClaim(t *testing.T) {
 		t.Fatalf("before any key: %+v", st)
 	}
 	e.do(http.MethodPost, "/api/create", `{"passphrase":"correct horse"}`, nil)
-	old := e.s.key.Persona
+	old := e.s.actingKey().Persona
 	next, _ := identity.New()
 	thief, _ := identity.New()
 	_ = watch.SaveKeys(e.s.cfg.Keystore.Path, next.PublicKey) // as after a migration

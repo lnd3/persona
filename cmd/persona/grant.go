@@ -6,7 +6,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
-	"github.com/lnd3/persona/internal/attestation"
 	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/ots"
 	"github.com/lnd3/persona/internal/relays"
@@ -61,22 +59,10 @@ func (a *app) cmdGrant(args []string) error {
 	return a.grantGive(args)
 }
 
-// parseCap reads NAME or NAME:field=value,field=value.
 func parseCap(s string) (grant.Capability, error) {
-	name, rest, _ := strings.Cut(s, ":")
-	c := grant.Capability{Can: strings.TrimSpace(name)}
-	if err := attestation.ValidateClaimType(c.Can); err != nil {
-		return c, fmt.Errorf("--can %q: %w", s, err)
-	}
-	if rest != "" {
-		c.Where = map[string]string{}
-		for _, kv := range strings.Split(rest, ",") {
-			k, v, ok := strings.Cut(kv, "=")
-			if !ok || k == "" {
-				return c, fmt.Errorf("--can %q: want NAME:field=value,...", s)
-			}
-			c.Where[k] = v
-		}
+	c, err := grant.ParseCapability(s)
+	if err != nil {
+		return c, fmt.Errorf("--can: %w", err)
 	}
 	return c, nil
 }
@@ -336,83 +322,25 @@ func (a *app) grantList(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	src := a.resolver(&c, "", true).Source
-	mine, err := src.Authored(ctx, me)
+	list, err := grant.List(ctx, a.resolver(&c, "", true).Source, me, time.Now())
 	if err != nil {
 		return err
-	}
-	about, err := src.About(ctx, me)
-	if err != nil {
-		return err
-	}
-	all := append(append([]*nostr.Event{}, mine...), about...)
-	accepted, withdrawn := map[string]bool{}, map[string]string{}
-	for _, e := range all {
-		c, err := attestation.Verify(e)
-		if err != nil {
-			continue
-		}
-		var v struct {
-			Grant        string             `json:"grant"`
-			Capabilities []grant.Capability `json:"capabilities"`
-		}
-		if json.Unmarshal([]byte(c.ClaimValue), &v) != nil {
-			continue
-		}
-		switch c.ClaimType {
-		case grant.AcceptType:
-			accepted[v.Grant] = true
-		case grant.WithdrawType:
-			if len(v.Capabilities) == 0 {
-				withdrawn[v.Grant] = "withdrawn"
-			} else if withdrawn[v.Grant] == "" {
-				withdrawn[v.Grant] = "partly withdrawn"
-			}
-		}
-	}
-	// Acceptances by grantees of grants I gave are authored by them.
-	for _, e := range mine {
-		if g, err := grant.ParseGrant(e); err == nil {
-			if acc, err := src.Authored(ctx, g.Grantee); err == nil {
-				for _, x := range acc {
-					if c, err := attestation.Verify(x); err == nil && c.ClaimType == grant.AcceptType && strings.Contains(c.ClaimValue, e.ID) {
-						accepted[e.ID] = true
-					}
-				}
-			}
-		}
 	}
 	tw := tabwriter.NewWriter(a.stdout, 0, 4, 2, ' ', 0)
-	n := 0
-	for _, e := range all {
-		g, err := grant.ParseGrant(e)
-		if err != nil {
-			continue
+	for _, l := range list {
+		dir, who := "gave to", l.Grantee
+		if !l.Gave {
+			dir, who = "holds from", l.Grantor
 		}
-		dir, who := "gave to", g.Grantee
-		if g.Grantee == me {
-			dir, who = "holds from", g.Grantor
-		}
-		_, until := g.Value.Window()
-		state := "not accepted"
-		if accepted[e.ID] {
-			state = "accepted"
-		}
-		if w := withdrawn[e.ID]; w != "" {
-			state = w
-		}
-		if time.Now().After(until) {
-			state += ", expired"
-		}
-		caps := make([]string, len(g.Value.Capabilities))
-		for i, cp := range g.Value.Capabilities {
+		_, until := l.Value.Window()
+		caps := make([]string, len(l.Value.Capabilities))
+		for i, cp := range l.Value.Capabilities {
 			caps[i] = cp.String()
 		}
-		fmt.Fprintf(tw, "%s…\t%s %s\t%s\tuntil %s\t%s\t%s\n", e.ID[:12], dir, npubOf(who), g.Value.Label,
-			until.Format("2006-01-02"), state, strings.Join(caps, "; "))
-		n++
+		fmt.Fprintf(tw, "%s…\t%s %s\t%s\tuntil %s\t%s\t%s\n", l.Event.ID[:12], dir, npubOf(who), l.Value.Label,
+			until.Format("2006-01-02"), l.State(), strings.Join(caps, "; "))
 	}
-	if n == 0 {
+	if len(list) == 0 {
 		fmt.Fprintln(a.stdout, "No grants found on", strings.Join(c.relayList(), ", "))
 	}
 	return tw.Flush()

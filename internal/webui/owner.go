@@ -17,8 +17,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip19"
 )
 
@@ -33,6 +35,24 @@ type ownerInfo struct {
 }
 
 func nostrNpub(hex string) (string, error) { return nip19.EncodePublicKey(hex) }
+
+// parseNpub reads an npub or a hex public key.
+func parseNpub(s string) (string, error) {
+	if strings.HasPrefix(s, "npub1") {
+		_, v, err := nip19.Decode(s)
+		if err != nil {
+			return "", err
+		}
+		if pk, ok := v.(string); ok {
+			return pk, nil
+		}
+		return "", errors.New("not an npub")
+	}
+	if !nostr.IsValidPublicKey(s) {
+		return "", errors.New("not an npub or hex public key")
+	}
+	return s, nil
+}
 
 // OwnerPath is where the running server leaves its address and owner
 // key, in the directory dir (the keystore's).

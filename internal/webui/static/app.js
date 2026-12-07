@@ -61,13 +61,19 @@ function render(st) {
   $("relays").textContent = st.relays.join(", ");
   $("create").hidden = st.exists;
   $("identity").hidden = !st.exists;
+  $("keys").hidden = !st.exists;
+  $("grants").hidden = !st.exists;
+  renderKeys(st);
   $("watch").hidden = !st.exists;
   $("publish").hidden = !st.exists;
   $("events").hidden = !st.exists;
-  $("lock").hidden = !st.unlocked;
-  $("lockstate").textContent = !st.exists ? "no key yet" : st.unlocked ? "unlocked" : "locked";
+  $("lock").hidden = !st.any_unlocked;
+  const open = st.keys.filter((k) => k.unlocked).length;
+  $("lockstate").textContent = !st.exists ? "no key yet" : !open ? "locked"
+    : st.keys.length === 1 ? "unlocked" : open + " of " + st.keys.length + " unlocked";
   $("unlock-form").hidden = !st.exists || st.unlocked;
-  $("npub").textContent = st.npub || "unlock once to show your npub";
+  $("unlock-note").hidden = $("unlock-form").hidden || st.keys.length < 2;
+  $("npub").textContent = st.npub || "unlock once to show its npub";
   $("copy").hidden = !st.npub;
   $("generation").textContent = st.unlocked ? st.generation + " (since " + st.created.slice(0, 10) + ")" : "—";
   $("idle-note").hidden = !st.unlocked;
@@ -87,6 +93,143 @@ function render(st) {
   $("alerts").hidden = alerts.length === 0;
   fill($("alert-list"), alerts.map(finding));
   fill($("advice"), (st.advice || []).map((a) => li(a)));
+  $("foreign").hidden = st.foreign.length === 0;
+  fill($("foreign-list"), st.foreign.map((f) =>
+    li(f.label + " granted " + f.grantee + ": " + f.what + " (event " + f.event_id.slice(0, 16) + "…)")));
+}
+
+function button(text, fn, cls) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "small" + (cls ? " " + cls : "");
+  b.textContent = text;
+  b.addEventListener("click", fn);
+  return b;
+}
+
+function span(text, cls) {
+  const el = document.createElement("span");
+  if (cls) el.className = cls;
+  el.textContent = text;
+  return el;
+}
+
+let lastActing = null;
+
+function renderKeys(st) {
+  const sel = $("acting");
+  $("acting-wrap").hidden = st.keys.length < 2;
+  fill(sel, st.keys.map((k) => {
+    const o = document.createElement("option");
+    o.value = k.label;
+    o.textContent = k.label + (k.unlocked ? "" : " (locked)");
+    o.selected = k.label === st.acting;
+    return o;
+  }));
+  $("acting-label").textContent = st.acting;
+  $("acting-role").textContent = st.role || "";
+  fill($("key-list"), st.keys.map((k) => {
+    const el = document.createElement("li");
+    const row = document.createElement("div");
+    row.className = "row";
+    row.append(span(k.label), span(k.role, "pill"), span(k.unlocked ? "unlocked" : "locked", "muted"));
+    if (k.label !== st.acting) row.append(button("Act as", () => actAs(k.label)));
+    else row.append(span("acting", "tag ok"));
+    const np = document.createElement("div");
+    np.className = "muted";
+    const code = document.createElement("code");
+    code.className = "wrap";
+    code.textContent = k.npub || "unlock once to show its npub";
+    np.append(code);
+    el.append(row, np);
+    return el;
+  }));
+  fill($("grant-to-list"), st.keys.filter((k) => k.label !== st.acting).map((k) => {
+    const o = document.createElement("option");
+    o.value = k.label;
+    return o;
+  }));
+  if (lastActing !== null && lastActing !== st.acting) { refreshEvents(); refreshGrants(); }
+  lastActing = st.acting;
+}
+
+async function actAs(label) {
+  try { render(await api("/api/act-as", { label })); showError(""); } catch (e) { showError(e.message); }
+}
+
+function grantItem(g) {
+  const el = document.createElement("li");
+  const who = g.other_label ? g.other_label + " (" + g.other.slice(0, 16) + "…)" : g.other;
+  const head = document.createElement("div");
+  head.className = "row";
+  const active = g.accepted && !g.withdrawn && !g.expired;
+  head.append(span((g.gave ? "Gave to " : "Holds from ") + who),
+    span(g.state, "tag " + (active ? "ok" : g.withdrawn || g.expired ? "bad" : "")));
+  const meta = document.createElement("div");
+  meta.className = "muted";
+  meta.textContent = (g.label ? "“" + g.label + "” · " : "") + "until " + g.not_after.slice(0, 10) + " · " + g.id.slice(0, 16) + "…";
+  const caps = document.createElement("ul");
+  caps.className = "caps";
+  fill(caps, g.capabilities.map((c, i) => g.partly[i] ? li("withdrawn: " + c, "muted") : li("may: " + c)));
+  const acts = document.createElement("div");
+  acts.className = "row";
+  if (!g.gave && !g.accepted && !g.withdrawn && !g.expired) {
+    acts.append(button("Accept", () => grantAction("/api/grant/accept", { id: g.id },
+      "Accept this grant? Your key then acts for " + who + " within it.")));
+  }
+  if (!g.withdrawn && !g.expired) {
+    acts.append(button(g.gave ? "Withdraw" : "Give up", () => grantAction("/api/grant/withdraw", { id: g.id },
+      g.gave ? "Withdraw this grant? Anything signed under it after the withdrawal stops counting."
+        : "Give up this grant? You won't act for " + who + " under it any more.")));
+    if (g.capabilities.length > 1) {
+      g.capabilities.forEach((c, i) => g.partly[i] || acts.append(button("Withdraw “" + c + "”", () =>
+        grantAction("/api/grant/withdraw", { id: g.id, can: [capText(g.caps[i])] }, "Withdraw only “" + c + "”?"))));
+    }
+  }
+  el.append(head, meta, caps, acts);
+  return el;
+}
+
+// capText turns a capability back into NAME:field=value,... form.
+function capText(c) {
+  const w = c.where || {};
+  const keys = Object.keys(w).sort();
+  return keys.length ? c.can + ":" + keys.map((k) => k + "=" + w[k]).join(",") : c.can;
+}
+
+function published(what, pv) {
+  let t = what + " " + pv.id.slice(0, 16) + "… sent to " + pv.accepted + " relay(s)";
+  t += pv.stamped ? "; timestamp requested." : "; NOT timestamped (" + (pv.stamp_error || "unknown") + "), retry with persona ots stamp.";
+  return li(t, pv.stamped ? "ok" : "bad");
+}
+
+async function grantAction(path, body, question) {
+  if (!window.confirm(question)) return;
+  const list = $("grant-results");
+  fill(list, [li("Signing and publishing…", "muted")]);
+  try {
+    const r = await api(path, body);
+    showError("");
+    fill(list, ["grant", "accept", "withdraw"].filter((k) => r[k]).map((k) => published(k, r[k])));
+    setTimeout(refreshGrants, 1500);
+  } catch (e) {
+    fill(list, []);
+    showError(e.message);
+  }
+}
+
+async function refreshGrants() {
+  if (!state || !state.exists) return;
+  const btn = $("grants-refresh");
+  btn.disabled = true;
+  try {
+    const data = await api("/api/grants");
+    fill($("grant-list"), data.grants.length ? data.grants.map(grantItem) : [li("No grants given or held.", "muted")]);
+  } catch (e) {
+    fill($("grant-list"), [li("Couldn't fetch: " + e.message, "bad")]);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function refreshState() {
@@ -137,6 +280,7 @@ on("unlock-form", "submit", async (ev) => {
     render(await api("/api/unlock", { passphrase: $("unlock-pass").value }));
     showError("");
     refreshEvents();
+    refreshGrants();
   } catch (e) { showError(e.message); }
   $("unlock-pass").value = "";
 });
@@ -156,6 +300,38 @@ on("check", "click", async () => {
 });
 
 on("refresh", "click", refreshEvents);
+on("grants-refresh", "click", refreshGrants);
+on("acting", "change", () => actAs($("acting").value));
+
+on("newkey-form", "submit", async (ev) => {
+  ev.preventDefault();
+  const a = $("newkey-pass").value, b = $("newkey-pass2").value;
+  if (a !== b) { showError("The two passphrases differ."); return; }
+  try {
+    render(await api("/api/keys/new", { label: $("newkey-label").value.trim(), role: $("newkey-role").value, passphrase: a }));
+    showError("");
+    $("newkey-pass").value = $("newkey-pass2").value = $("newkey-label").value = "";
+  } catch (e) { showError(e.message); }
+});
+
+on("grant-form", "submit", async (ev) => {
+  ev.preventDefault();
+  const can = $("grant-can").value.split("\n").map((x) => x.trim()).filter(Boolean);
+  const to = $("grant-to").value.trim();
+  const days = parseInt($("grant-days").value, 10);
+  if (!window.confirm("Let " + to + " act for " + state.acting + " for " + days + " days:\n\n" + can.join("\n"))) return;
+  const list = $("grant-results");
+  fill(list, [li("Signing and publishing…", "muted")]);
+  try {
+    const r = await api("/api/grant", { to, can, days, label: $("grant-label").value.trim() });
+    showError("");
+    fill(list, ["grant", "accept", "withdraw"].filter((k) => r[k]).map((k) => published(k, r[k])));
+    setTimeout(refreshGrants, 1500);
+  } catch (e) {
+    fill(list, []);
+    showError(e.message);
+  }
+});
 
 on("publish-form", "submit", async (ev) => {
   ev.preventDefault();
@@ -242,5 +418,5 @@ on("verify-form", "submit", async (ev) => {
   }
 });
 
-refreshState().then(refreshEvents);
+refreshState().then(() => { refreshEvents(); refreshGrants(); });
 setInterval(refreshState, 30000);

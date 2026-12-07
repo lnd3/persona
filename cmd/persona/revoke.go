@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -70,6 +69,9 @@ func (a *app) otsDir(c *common) (string, error) {
 
 // emit prints a signed claim, or publishes and timestamps it.
 func (a *app) emit(c *common, evt *nostr.Event, publish bool, timeout time.Duration) error {
+	if dir, err := a.otsDir(c); err == nil {
+		_ = ots.MarkSigned(dir, evt.ID) // so the app's watch knows it was made here
+	}
 	if !publish {
 		return a.printJSON(evt)
 	}
@@ -91,13 +93,7 @@ func (a *app) stamp(c *common, evt *nostr.Event, timeout time.Duration) error {
 		fmt.Fprintf(a.stderr, "  warning: not timestamped (%v); retry with 'persona ots stamp'\n", err)
 		return nil
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(dir, evt.ID+".ots"), proof, 0o600); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(dir, evt.ID+".kind"), []byte(strconv.Itoa(evt.Kind)), 0o600); err != nil {
+	if err := ots.Save(dir, evt, proof); err != nil {
 		return err
 	}
 	fmt.Fprintf(a.stderr, "  timestamp pending for %s… — run 'persona ots upgrade' in a few hours\n", evt.ID[:12])
@@ -493,48 +489,24 @@ func (a *app) otsUpgrade(c *common, timeout time.Duration) error {
 		fmt.Fprintln(a.stderr, "no pending timestamps")
 		return nil
 	}
-	done := filepath.Join(dir, "done")
+	res, err := ots.UpgradeDir(context.Background(), dir, timeout, func(ctx context.Context, evt *nostr.Event) error {
+		return a.publish(c, evt, timeout)
+	})
 	pending := 0
-	for _, f := range files {
-		id := strings.TrimSuffix(filepath.Base(f), ".ots")
-		data, err := os.ReadFile(f)
-		if err != nil {
-			return err
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		up, complete, err := ots.Upgrade(ctx, data)
-		cancel()
-		if err != nil {
-			fmt.Fprintf(a.stderr, "  %s…: %v\n", id[:12], err)
+	for _, u := range res {
+		switch {
+		case u.Complete:
+			fmt.Fprintf(a.stderr, "  %s…: complete, proof published\n", u.ID[:12])
+		case u.Err != nil:
+			fmt.Fprintf(a.stderr, "  %s…: %v\n", u.ID[:12], u.Err)
 			pending++
-			continue
-		}
-		if !complete {
-			fmt.Fprintf(a.stderr, "  %s…: not in a Bitcoin block yet\n", id[:12])
+		default:
+			fmt.Fprintf(a.stderr, "  %s…: not in a Bitcoin block yet\n", u.ID[:12])
 			pending++
-			continue
 		}
-		kind := 0
-		if b, err := os.ReadFile(filepath.Join(dir, id+".kind")); err == nil {
-			kind, _ = strconv.Atoi(strings.TrimSpace(string(b)))
-		}
-		evt := ots.NIP03Event(id, kind, up)
-		if err := evt.Sign(nostr.GeneratePrivateKey()); err != nil {
-			return err
-		}
-		fmt.Fprintf(a.stderr, "  %s…: complete, publishing proof\n", id[:12])
-		if err := a.publish(c, evt, timeout); err != nil {
-			pending++
-			continue
-		}
-		if err := os.MkdirAll(done, 0o700); err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(done, id+".ots"), up, 0o600); err != nil {
-			return err
-		}
-		os.Remove(f)
-		os.Remove(filepath.Join(dir, id+".kind"))
+	}
+	if err != nil {
+		return err
 	}
 	if pending > 0 {
 		fmt.Fprintf(a.stderr, "%d still pending; run again later\n", pending)

@@ -55,7 +55,7 @@ func (e inUse) Error() string {
 // keystore's.
 func (a *app) uiDir(c *common) (string, error) {
 	if c.as != "" {
-		return "", errors.New("the app runs for the main key; leave out --as (choosing among keys in the app comes with D003)")
+		return "", errors.New("the app shows every key and lets you pick which to act as; leave out --as")
 	}
 	s, err := a.store(c)
 	if err != nil {
@@ -175,7 +175,7 @@ func alertText(rep watch.Report) string {
 // Quit. Only ever on a loopback address.
 func (a *app) runUI(c *common, addr string, openBrowser, useTray bool, every time.Duration) error {
 	if c.as != "" {
-		return errors.New("the app runs for the main key; leave out --as (choosing among keys in the app comes with D003)")
+		return errors.New("the app shows every key and lets you pick which to act as; leave out --as")
 	}
 	store, err := a.store(c)
 	if err != nil {
@@ -206,6 +206,14 @@ func (a *app) runUI(c *common, addr string, openBrowser, useTray bool, every tim
 			log.Printf("ALERT: %s", msg)
 			tray.SetTooltip("persona: ALERT, revocation claims you didn't make")
 			if !tray.Notify("persona: claims about your key", msg) {
+				log.Printf("no desktop notification available; the alert shows in the app")
+			}
+		},
+		OnForeign: func(n int) {
+			msg := fmt.Sprintf("%d grant(s) signed by one of your keys weren't made on this computer. If you didn't make them elsewhere, someone else may have your key: open persona.", n)
+			log.Printf("ALERT: %s", msg)
+			tray.SetTooltip("persona: ALERT, grants you didn't make")
+			if !tray.Notify("persona: grants you didn't make", msg) {
 				log.Printf("no desktop notification available; the alert shows in the app")
 			}
 		}}, ln.Addr().String())

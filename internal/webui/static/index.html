@@ -14,6 +14,7 @@
   <h1>persona</h1>
   <span id="lockstate" class="pill"></span>
   <span class="grow"></span>
+  <label id="acting-wrap" class="inline" hidden>Acting as <select id="acting"></select></label>
   <button id="lock" type="button" hidden>Lock</button>
 </header>
 
@@ -24,6 +25,13 @@
     <h2>Someone else made revocation claims about your key</h2>
     <ul id="alert-list"></ul>
     <ul id="advice"></ul>
+  </section>
+
+  <section id="foreign" class="banner alert" hidden>
+    <h2>Grants signed by your key that weren't made on this computer</h2>
+    <p>If you didn't make these on another computer, someone else may have a copy of the key.
+      Withdraw them from the Grants section, and consider moving to a new key (<code>persona migrate</code>).</p>
+    <ul id="foreign-list"></ul>
   </section>
 
   <section id="create" hidden>
@@ -40,7 +48,7 @@
   </section>
 
   <section id="identity" hidden>
-    <h2>Your identity</h2>
+    <h2>Acting as <span id="acting-label"></span> <span id="acting-role" class="pill"></span></h2>
     <dl>
       <dt>npub</dt><dd><code id="npub" class="wrap"></code> <button id="copy" type="button" class="small">Copy</button></dd>
       <dt>Generation</dt><dd id="generation">—</dd>
@@ -48,9 +56,55 @@
     </dl>
     <form id="unlock-form" hidden>
       <label>Passphrase <input type="password" id="unlock-pass" autocomplete="current-password" required></label>
-      <button type="submit">Unlock to sign</button>
+      <button type="submit">Unlock</button>
     </form>
+    <p id="unlock-note" class="muted" hidden>A passphrase opens every key that uses it.</p>
     <p id="idle-note" class="muted" hidden></p>
+  </section>
+
+  <section id="keys" hidden>
+    <h2>Your keys</h2>
+    <p class="muted">An <b>identity</b> speaks for a person or an organisation. A <b>utility</b> key holds
+      grants from an identity: for example a build machine's key that may only sign one app's
+      releases, for a few months. Names stay on this computer.</p>
+    <ul id="key-list" class="keys"></ul>
+    <details>
+      <summary>New key</summary>
+      <form id="newkey-form">
+        <label>Name <input id="newkey-label" spellcheck="false" autocomplete="off" required pattern="[a-z0-9][a-z0-9\-]{0,31}" placeholder="builds"></label>
+        <label>Kind <select id="newkey-role"><option value="utility">utility</option><option value="identity">identity</option></select></label>
+        <label>Passphrase <input type="password" id="newkey-pass" autocomplete="new-password" minlength="8" required></label>
+        <label>Again <input type="password" id="newkey-pass2" autocomplete="new-password" minlength="8" required></label>
+        <button type="submit">Create</button>
+      </form>
+      <p class="muted">Use the same passphrase as your other keys to unlock them together. To move a utility
+        key to a build machine: <code>persona keys export NAME --out FILE</code>, then
+        <code>persona keys import FILE</code> there.</p>
+    </details>
+  </section>
+
+  <section id="grants" hidden>
+    <h2>Grants</h2>
+    <p class="muted">A grant lets another key act for the key you're acting as, for named purposes and a
+      limited time. It counts only once that key accepts, and either side can withdraw it. A grant can
+      never revoke a key, name a successor or touch recovery.</p>
+    <ul id="grant-list"></ul>
+    <button id="grants-refresh" type="button">Refresh</button>
+    <details>
+      <summary>Give a grant</summary>
+      <form id="grant-form">
+        <label class="wide">To (a key here by name, or an npub) <input id="grant-to" list="grant-to-list" spellcheck="false" autocomplete="off" required></label>
+        <datalist id="grant-to-list"></datalist>
+        <label class="wide">May (one per line: a claim type or capability name, optionally narrowed as NAME:field=value,…)
+          <textarea id="grant-can" rows="3" spellcheck="false" required placeholder="org.cinderapps.hearth.software.release:app=persona"></textarea></label>
+        <label>Days <input type="number" id="grant-days" min="1" max="366" value="90" required></label>
+        <label class="wide">Name, shown to readers <input id="grant-label" maxlength="64" autocomplete="off" placeholder="persona release builds"></label>
+        <button type="submit">Sign and publish</button>
+      </form>
+      <p class="muted">Grants are timestamped in Bitcoin; anything signed under one counts once its timestamps
+        are confirmed, usually a few hours. persona finishes the timestamps while it runs.</p>
+    </details>
+    <ul id="grant-results"></ul>
   </section>
 
   <section id="watch" hidden>

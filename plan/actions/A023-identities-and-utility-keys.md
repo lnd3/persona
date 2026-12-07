@@ -28,9 +28,9 @@ build machine ([[A021]]) wait on it. Decisions made by the user
       every other key in `keys/<label>/` with its own watch list,
       archives and timestamps (`internal/keyring`)
 - [x] CLI: `persona keys list|new|export|import`, `--as` (and
-      `$PERSONA_AS`) on every command; `ui` refuses `--as` until the app
-      handles several keys
-- [ ] App: one passphrase unlocks every key under it
+      `$PERSONA_AS`) on every command; `ui` refuses `--as` (the app
+      shows every key)
+- [x] App: one passphrase unlocks every key under it
 - [x] `grant`, `grant_accept`, `grant_withdraw` claims (`internal/grant`);
       `persona grant`, `grant accept|withdraw|check|list`; attenuation,
       depth and never-grantable checks
@@ -42,8 +42,12 @@ build machine ([[A021]]) wait on it. Decisions made by the user
 - [ ] Live: the throwaway chain published 2026-12-07 turns valid once
       its timestamps are upgraded (`persona ots upgrade`, per key)
 - [ ] NIP-32 `L`/`l` labels on every claim persona signs
-- [ ] App UI: the tree, make/export/withdraw, act-as switcher; watch
-      covers every identity and reports grants you didn't make
+- [x] App UI: keys list, new key, act-as switcher, grants given and
+      held (give, accept, withdraw all or one capability); watch covers
+      every key and reports grants you didn't make; the app finishes
+      timestamps itself. Export stays in the CLI (`keys export`)
+- [ ] App: show a grant's whole chain (sub-grants below a utility key),
+      and withdraw a sub-grant from a grantor above it
 - [ ] Release machine: a utility key for persona's releases; persona's
       `release.json` gets `creator`; sign a real release with it
 - [ ] Tell superplan the design's id (reply to
@@ -109,3 +113,36 @@ several identities in the keystore and CLI.
   release check with grants made enough of them for nos.lol to answer
   429. `internal/relays` now reuses one connection per relay. The
   "no relay answered" error now says what each relay said.
+
+2026-12-07 — Several keys and grants in the app.
+- **Keys:** the page lists every key (name, kind, npub, locked or
+  not), makes new identities and utility keys, and acts as one at a
+  time (a switcher in the header). Unlocking tries the passphrase on
+  every key, so keys that share one open together; a key with its own
+  opens when you act as it and unlock. Publishing signs as the acting
+  key.
+- **Grants:** given and held, for the acting key, with their state
+  (accepted, partly withdrawn, withdrawn, expired). Give (a key here by
+  name, or an npub; a key here accepts in the same step, so it must be
+  unlocked), accept, withdraw all or one capability, give up a grant
+  you hold. Each event is published and timestamped into its signer's
+  own `ots/` folder; the watch loop now finishes pending timestamps and
+  publishes the proofs, so grants turn valid without `ots upgrade`.
+- **Watch:** every key's watch list. New alert: a grant signed by one
+  of your keys that this computer didn't sign (everything persona
+  signs, app or CLI, is recorded under `ots/signed/`). A grant is the
+  quiet way a thief would pass your authority on.
+- **Shared code:** `ots.Save/MarkSigned/Known/UpgradeDir` (the CLI's
+  stamp and `ots upgrade` use them too), `grant.List` and
+  `grant.ParseCapability`.
+- **Found on the way:** the page's stylesheet set `display: flex` on
+  forms, which beat the `hidden` attribute, so the unlock form showed
+  while unlocked. `[hidden]` now always hides.
+- **Tests:** server tests for several keys (shared and separate
+  passphrases, act-as, no private key in any response), grants (give,
+  refusals, both sides, partial and full withdrawal, accepting a grant
+  made elsewhere, stamping into each signer's folder) and the foreign
+  grant alert (once, and not for the app's own grants even when
+  stamping fails). Seven mutations, all caught. Driven in real Chromium
+  against a local relay and the real OpenTimestamps calendars: the
+  whole flow, no page errors.

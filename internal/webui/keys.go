@@ -1,0 +1,688 @@
+package webui
+
+// Several keys (D003): the app shows every key in the ring, one
+// passphrase unlocks every key that shares it, and the page acts as one
+// key at a time. Grants: give, accept, withdraw, list.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/nbd-wtf/go-nostr"
+
+	"github.com/lnd3/persona/internal/grant"
+	"github.com/lnd3/persona/internal/identity"
+	"github.com/lnd3/persona/internal/keyring"
+	"github.com/lnd3/persona/internal/keystore"
+	"github.com/lnd3/persona/internal/ots"
+	"github.com/lnd3/persona/internal/watch"
+)
+
+// ring is the keys next to the main keystore.
+func (s *Server) ring() keyring.Ring {
+	return keyring.Ring{Root: filepath.Dir(s.cfg.Keystore.Path), WorkFactor: s.cfg.Keystore.WorkFactor}
+}
+
+// entries lists every key: main is always the configured keystore
+// (which may have another file name under --keystore).
+func (s *Server) entries() []keyring.Entry {
+	var out []keyring.Entry
+	if s.cfg.Keystore.Exists() {
+		out = append(out, keyring.Entry{Label: keyring.Main, Role: keyring.Identity, Path: s.cfg.Keystore.Path,
+			PubKey: watch.Current(s.cfg.Keystore.Path)})
+	}
+	all, _ := s.ring().List()
+	for _, e := range all {
+		if e.Label != keyring.Main {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func (s *Server) entry(label string) (keyring.Entry, bool) {
+	for _, e := range s.entries() {
+		if e.Label == label {
+			return e, true
+		}
+	}
+	return keyring.Entry{}, false
+}
+
+// find resolves a label or an npub/hex key among the entries.
+func (s *Server) find(sel string) (keyring.Entry, bool) {
+	pk := sel
+	if p, err := parseNpub(sel); err == nil {
+		pk = p
+	}
+	for _, e := range s.entries() {
+		if e.Label == sel || (e.PubKey != "" && e.PubKey == pk) {
+			return e, true
+		}
+	}
+	return keyring.Entry{}, false
+}
+
+func otsDir(e keyring.Entry) string { return filepath.Join(filepath.Dir(e.Path), "ots") }
+
+// actingKey is the unlocked key the page acts as, or nil.
+func (s *Server) actingKey() *keystore.Record {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.keys[s.acting]
+}
+
+// currentKey is the acting key's public key: unlocked, or else the one
+// last unlocked.
+func (s *Server) currentKey() string {
+	if k := s.actingKey(); k != nil {
+		return k.Persona.PublicKey
+	}
+	s.mu.Lock()
+	label := s.acting
+	s.mu.Unlock()
+	if e, ok := s.entry(label); ok {
+		return e.PubKey
+	}
+	return ""
+}
+
+// watchedKeys is every key of every entry's watch list.
+func (s *Server) watchedKeys() ([]string, error) {
+	var out []string
+	for _, e := range s.entries() {
+		ks, err := watch.Keys(e.Path)
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range ks {
+			if !slices.Contains(out, k) {
+				out = append(out, k)
+			}
+		}
+	}
+	return out, nil
+}
+
+type keyView struct {
+	Label    string `json:"label"`
+	Role     string `json:"role"`
+	Npub     string `json:"npub,omitempty"`
+	Unlocked bool   `json:"unlocked"`
+}
+
+type stateResp struct {
+	Version    string        `json:"version"`
+	Keystore   string        `json:"keystore"`
+	Exists     bool          `json:"exists"`
+	Keys       []keyView     `json:"keys"`
+	Acting     string        `json:"acting"`
+	Role       string        `json:"role,omitempty"`
+	Unlocked   bool          `json:"unlocked"` // the acting key
+	AnyOpen    bool          `json:"any_unlocked"`
+	Npub       string        `json:"npub,omitempty"`
+	Generation uint64        `json:"generation,omitempty"`
+	Created    string        `json:"created,omitempty"`
+	Watched    []string      `json:"watched"` // npubs
+	Report     *reportView   `json:"report,omitempty"`
+	Foreign    []foreignView `json:"foreign"`
+	WatchErr   string        `json:"watch_error,omitempty"`
+	Checking   bool          `json:"checking"`
+	EveryMin   int           `json:"watch_every_minutes"`
+	IdleMin    int           `json:"idle_minutes"`
+	Relays     []string      `json:"relays"`
+	Advice     []string      `json:"advice,omitempty"`
+}
+
+// foreignView is a grant signed by one of your keys that this computer
+// didn't sign: someone else may hold that key.
+type foreignView struct {
+	Label   string `json:"label"`
+	Grantee string `json:"grantee"`
+	What    string `json:"what"`
+	EventID string `json:"event_id"`
+}
+
+func (s *Server) state() stateResp {
+	entries := s.entries()
+	watched, _ := s.watchedKeys()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.keys[s.acting]; !ok && !slices.ContainsFunc(entries, func(e keyring.Entry) bool { return e.Label == s.acting }) {
+		s.acting = keyring.Main
+	}
+	st := stateResp{Version: s.cfg.Version, Keystore: s.cfg.Keystore.Path, Exists: len(entries) > 0,
+		Acting: s.acting, WatchErr: s.watchErr, Checking: s.checking, Relays: s.cfg.Relays,
+		EveryMin: int(s.cfg.WatchEvery / time.Minute), IdleMin: int(s.cfg.Idle / time.Minute),
+		Watched: []string{}, Keys: []keyView{}, Foreign: s.foreign}
+	if st.Foreign == nil {
+		st.Foreign = []foreignView{}
+	}
+	for _, k := range watched {
+		st.Watched = append(st.Watched, npub(k))
+	}
+	for _, e := range entries {
+		rec := s.keys[e.Label]
+		v := keyView{Label: e.Label, Role: e.Role, Unlocked: rec != nil}
+		pk := e.PubKey
+		if rec != nil {
+			pk = rec.Persona.PublicKey
+		}
+		if pk != "" {
+			v.Npub = npub(pk)
+		}
+		st.Keys = append(st.Keys, v)
+		st.AnyOpen = st.AnyOpen || rec != nil
+		if e.Label == s.acting {
+			st.Role, st.Npub, st.Keystore = e.Role, v.Npub, e.Path
+			if rec != nil {
+				st.Unlocked = true
+				st.Generation = rec.Generation
+				st.Created = rec.Created.UTC().Format(time.RFC3339)
+			}
+		}
+	}
+	if rep := s.report; rep != nil {
+		v := &reportView{Checked: rep.Checked.UTC().Format(time.RFC3339), Alerts: rep.Alerts(), Findings: []findingView{}}
+		for _, f := range rep.Findings {
+			v.Findings = append(v.Findings, findingView{Key: npub(f.Key), ClaimType: f.ClaimType,
+				Attester: npub(f.Attester), Value: f.Value, EventID: f.EventID, Mine: f.Mine})
+		}
+		st.Report = v
+		if v.Alerts > 0 {
+			st.Advice = ContestAdvice
+		}
+	}
+	return st
+}
+
+func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Passphrase string `json:"passphrase"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if len(req.Passphrase) < minPassBytes {
+		fail(w, http.StatusBadRequest, "use a passphrase of at least 8 characters")
+		return
+	}
+	if s.cfg.Keystore.Exists() {
+		fail(w, http.StatusConflict, "a key already exists in "+s.cfg.Keystore.Path)
+		return
+	}
+	p, err := identity.New()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	rec := keystore.NewRecord(p)
+	if err := s.cfg.Keystore.Create([]byte(req.Passphrase), rec); err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = watch.SaveKeys(s.cfg.Keystore.Path, p.PublicKey)
+	s.mu.Lock()
+	s.keys[keyring.Main] = &rec
+	s.acting = keyring.Main
+	s.mu.Unlock()
+	s.handleState(w, r)
+}
+
+// handleNewKey makes another key: an identity (an organisation, a
+// pseudonym) or a utility key to hold grants. It's unlocked at once.
+func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Label      string `json:"label"`
+		Role       string `json:"role"`
+		Passphrase string `json:"passphrase"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if !s.cfg.Keystore.Exists() {
+		fail(w, http.StatusConflict, "create your own key first")
+		return
+	}
+	if len(req.Passphrase) < minPassBytes {
+		fail(w, http.StatusBadRequest, "use a passphrase of at least 8 characters")
+		return
+	}
+	if req.Label == keyring.Main {
+		fail(w, http.StatusBadRequest, "\"main\" is your first key's name; pick another")
+		return
+	}
+	p, err := identity.New()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	rec := keystore.NewRecord(p)
+	e, err := s.ring().Create(req.Label, req.Role, []byte(req.Passphrase), rec)
+	if err != nil {
+		fail(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "keyring: "))
+		return
+	}
+	s.mu.Lock()
+	s.keys[e.Label] = &rec
+	s.acting = e.Label
+	s.mu.Unlock()
+	s.handleState(w, r)
+}
+
+// handleUnlock opens one key (label given) or every key the passphrase
+// opens. Each key's archived generations are added to its watch list.
+func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Passphrase string `json:"passphrase"`
+		Label      string `json:"label"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	entries := s.entries()
+	if len(entries) == 0 {
+		fail(w, http.StatusNotFound, "no key yet")
+		return
+	}
+	opened := 0
+	for _, e := range entries {
+		if req.Label != "" && e.Label != req.Label {
+			continue
+		}
+		st := keystore.FileStore{Path: e.Path, WorkFactor: s.cfg.Keystore.WorkFactor}
+		rec, err := st.Unlock([]byte(req.Passphrase))
+		if err != nil {
+			continue
+		}
+		keys := []string{rec.Persona.PublicKey}
+		// Archived generations (left by `persona migrate`) are watched
+		// too: right after a migration the old key is the one at risk.
+		archives, _ := filepath.Glob(e.Path + ".gen*")
+		for _, f := range archives {
+			if old, err := (keystore.FileStore{Path: f}).Unlock([]byte(req.Passphrase)); err == nil {
+				keys = append(keys, old.Persona.PublicKey)
+			}
+		}
+		_ = watch.SaveKeys(e.Path, keys[0], keys[1:]...)
+		s.mu.Lock()
+		s.keys[e.Label] = &rec
+		s.mu.Unlock()
+		opened++
+	}
+	if opened == 0 {
+		fail(w, http.StatusForbidden, "wrong passphrase")
+		return
+	}
+	s.handleState(w, r)
+}
+
+func (s *Server) handleActAs(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Label string `json:"label"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	if _, ok := s.entry(req.Label); !ok {
+		fail(w, http.StatusNotFound, "no key named "+req.Label)
+		return
+	}
+	s.mu.Lock()
+	s.acting = req.Label
+	s.mu.Unlock()
+	s.handleState(w, r)
+}
+
+// sendSigned publishes evt and asks for its timestamp, kept in the
+// signer's ots folder; grants count only once timestamped (D003). The
+// event is recorded as made here either way, so the watch doesn't
+// mistake it for someone else's.
+func (s *Server) sendSigned(ctx context.Context, e keyring.Entry, evt *nostr.Event) (publishView, error) {
+	dir := otsDir(e)
+	_ = ots.MarkSigned(dir, evt.ID)
+	pv := publishView{ID: evt.ID}
+	c, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	res, err := s.cfg.Publish(c, evt)
+	cancel()
+	if err != nil {
+		return pv, err
+	}
+	for _, x := range res {
+		rr := relayResult{Relay: x.Relay, OK: x.Err == nil}
+		if x.Err != nil {
+			rr.Error = x.Err.Error()
+		} else {
+			pv.Accepted++
+		}
+		pv.Relays = append(pv.Relays, rr)
+	}
+	if pv.Accepted == 0 {
+		return pv, errors.New("no relay took it")
+	}
+	c, cancel = context.WithTimeout(ctx, s.cfg.Timeout)
+	proof, err := s.cfg.Stamp(c, evt.ID)
+	cancel()
+	if err == nil {
+		err = ots.Save(dir, evt, proof)
+	}
+	if err != nil {
+		pv.StampErr = err.Error()
+	} else {
+		pv.Stamped = true
+	}
+	return pv, nil
+}
+
+type publishView struct {
+	ID       string        `json:"id"`
+	Relays   []relayResult `json:"relays"`
+	Accepted int           `json:"accepted"`
+	Stamped  bool          `json:"stamped"`
+	StampErr string        `json:"stamp_error,omitempty"`
+}
+
+// acting returns the acting entry and its unlocked key.
+func (s *Server) actingEntry() (keyring.Entry, *keystore.Record, error) {
+	s.mu.Lock()
+	label := s.acting
+	rec := s.keys[label]
+	s.mu.Unlock()
+	e, ok := s.entry(label)
+	if !ok {
+		return e, nil, errors.New("no key to act as")
+	}
+	if rec == nil {
+		return e, nil, fmt.Errorf("unlock %q to sign", label)
+	}
+	return e, rec, nil
+}
+
+type grantView struct {
+	ID           string             `json:"id"`
+	Gave         bool               `json:"gave"`
+	Other        string             `json:"other"`       // npub of the grantee (gave) or grantor
+	OtherLabel   string             `json:"other_label"` // its label, if it's a key here
+	Label        string             `json:"label"`
+	Capabilities []string           `json:"capabilities"`
+	Caps         []grant.Capability `json:"caps"`
+	Partly       []bool             `json:"partly"` // per capability: withdrawn on its own
+	NotAfter     string             `json:"not_after"`
+	State        string             `json:"state"`
+	Accepted     bool               `json:"accepted"`
+	Withdrawn    bool               `json:"withdrawn"`
+	Expired      bool               `json:"expired"`
+}
+
+func (s *Server) handleGrants(w http.ResponseWriter, r *http.Request) {
+	me := s.currentKey()
+	if me == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"grants": []grantView{}})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.Timeout)
+	defer cancel()
+	list, err := grant.List(ctx, s.cfg.Events, me, s.cfg.Now())
+	if err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	labels := map[string]string{}
+	for _, e := range s.entries() {
+		if e.PubKey != "" {
+			labels[e.PubKey] = e.Label
+		}
+	}
+	out := []grantView{}
+	for _, l := range list {
+		other := l.Grantor
+		if l.Gave {
+			other = l.Grantee
+		}
+		_, until := l.Value.Window()
+		v := grantView{ID: l.Event.ID, Gave: l.Gave, Other: npub(other), OtherLabel: labels[other], Label: l.Value.Label,
+			Caps: l.Value.Capabilities, NotAfter: until.Format(time.RFC3339), State: l.State(),
+			Accepted: l.Accepted, Withdrawn: l.Withdrawn, Expired: l.Expired}
+		for _, c := range l.Value.Capabilities {
+			v.Capabilities = append(v.Capabilities, c.String())
+			v.Partly = append(v.Partly, slices.ContainsFunc(l.Partly, c.Equal))
+		}
+		out = append(out, v)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"grants": out})
+}
+
+// handleGrant gives a grant from the acting key. A grantee that's a
+// key here accepts in the same step, so it must be unlocked too.
+func (s *Server) handleGrant(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		To    string   `json:"to"`
+		Can   []string `json:"can"`
+		Days  int      `json:"days"`
+		Label string   `json:"label"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	from, key, err := s.actingEntry()
+	if err != nil {
+		fail(w, http.StatusForbidden, err.Error())
+		return
+	}
+	v := grant.Value{Label: strings.TrimSpace(req.Label)}
+	for _, c := range req.Can {
+		if strings.TrimSpace(c) == "" {
+			continue
+		}
+		cp, err := grant.ParseCapability(c)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		v.Capabilities = append(v.Capabilities, cp)
+	}
+	if req.Days <= 0 {
+		req.Days = int(grant.SuggestedWindow.Hours() / 24)
+	}
+	now := s.cfg.Now().UTC().Truncate(time.Second)
+	v.NotBefore = now.Add(-5 * time.Minute).Unix() // clock skew between machines
+	v.NotAfter = now.Add(time.Duration(req.Days) * 24 * time.Hour).Unix()
+
+	to := strings.TrimSpace(req.To)
+	var local *keyring.Entry
+	var localKey *keystore.Record
+	grantee, perr := parseNpub(to)
+	if e, ok := s.find(to); ok {
+		local, grantee, perr = &e, e.PubKey, nil
+		s.mu.Lock()
+		localKey = s.keys[e.Label]
+		s.mu.Unlock()
+		if localKey == nil {
+			fail(w, http.StatusForbidden, fmt.Sprintf("unlock %q too: a key here accepts its grant in the same step", e.Label))
+			return
+		}
+		grantee = localKey.Persona.PublicKey
+	}
+	if perr != nil {
+		fail(w, http.StatusBadRequest, "grant to: a key's name here, or an npub")
+		return
+	}
+	g, err := grant.NewGrant(key.Persona, grantee, v)
+	if err != nil {
+		fail(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "grant: "))
+		return
+	}
+	var acc *nostr.Event
+	if local != nil {
+		if acc, err = grant.NewAccept(localKey.Persona, g); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	out := map[string]any{}
+	pv, err := s.sendSigned(r.Context(), from, g)
+	out["grant"] = pv
+	if err != nil {
+		fail(w, http.StatusBadGateway, "publishing the grant: "+err.Error())
+		return
+	}
+	if acc != nil {
+		pa, err := s.sendSigned(r.Context(), *local, acc)
+		out["accept"] = pa
+		if err != nil {
+			fail(w, http.StatusBadGateway, "the grant is out, but publishing its acceptance failed: "+err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// findListed looks up a grant the acting key gave or holds.
+func (s *Server) findListed(ctx context.Context, me, id string) (grant.Listed, error) {
+	c, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+	list, err := grant.List(c, s.cfg.Events, me, s.cfg.Now())
+	if err != nil {
+		return grant.Listed{}, err
+	}
+	for _, l := range list {
+		if l.Event.ID == id {
+			return l, nil
+		}
+	}
+	return grant.Listed{}, errors.New("that grant wasn't found on the relays for this key")
+}
+
+func (s *Server) handleGrantAccept(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	e, key, err := s.actingEntry()
+	if err != nil {
+		fail(w, http.StatusForbidden, err.Error())
+		return
+	}
+	l, err := s.findListed(r.Context(), key.Persona.PublicKey, req.ID)
+	if err != nil {
+		fail(w, http.StatusNotFound, err.Error())
+		return
+	}
+	acc, err := grant.NewAccept(key.Persona, l.Event)
+	if err != nil {
+		fail(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "grant: "))
+		return
+	}
+	pv, err := s.sendSigned(r.Context(), e, acc)
+	if err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"accept": pv})
+}
+
+// handleGrantWithdraw withdraws some (can) or all of a grant the
+// acting key gave or holds. (A grantor further up the chain may too;
+// that's the CLI's grant withdraw.)
+func (s *Server) handleGrantWithdraw(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID  string   `json:"id"`
+		Can []string `json:"can"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	e, key, err := s.actingEntry()
+	if err != nil {
+		fail(w, http.StatusForbidden, err.Error())
+		return
+	}
+	l, err := s.findListed(r.Context(), key.Persona.PublicKey, req.ID)
+	if err != nil {
+		fail(w, http.StatusNotFound, err.Error())
+		return
+	}
+	var caps []grant.Capability
+	for _, c := range req.Can {
+		cp, err := grant.ParseCapability(c)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		caps = append(caps, cp)
+	}
+	wd, err := grant.NewWithdraw(key.Persona, l.Event, caps)
+	if err != nil {
+		fail(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "grant: "))
+		return
+	}
+	pv, err := s.sendSigned(r.Context(), e, wd)
+	if err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"withdraw": pv})
+}
+
+// checkForeign looks for grants signed by your keys that this computer
+// didn't sign. A grant is the one thing a thief with your key can do
+// quietly that hands your authority on, so it's worth an alert.
+func (s *Server) checkForeign(ctx context.Context) ([]foreignView, error) {
+	var out []foreignView
+	for _, e := range s.entries() {
+		if e.PubKey == "" {
+			continue
+		}
+		evs, err := s.cfg.Events.Authored(ctx, e.PubKey)
+		if err != nil {
+			return nil, err
+		}
+		known := ots.Known(otsDir(e))
+		for _, evt := range evs {
+			g, err := grant.ParseGrant(evt)
+			if err != nil || g.Grantor != e.PubKey || known[evt.ID] {
+				continue
+			}
+			caps := make([]string, len(g.Value.Capabilities))
+			for i, c := range g.Value.Capabilities {
+				caps[i] = c.String()
+			}
+			out = append(out, foreignView{Label: e.Label, Grantee: npub(g.Grantee), What: strings.Join(caps, "; "), EventID: evt.ID})
+		}
+	}
+	return out, nil
+}
+
+// UpgradeTimestamps finishes pending timestamps for every key and
+// publishes the finished proofs. The watch loop runs it.
+func (s *Server) UpgradeTimestamps(ctx context.Context) {
+	for _, e := range s.entries() {
+		_, _ = ots.UpgradeDir(ctx, otsDir(e), s.cfg.Timeout, func(ctx context.Context, evt *nostr.Event) error {
+			res, err := s.cfg.Publish(ctx, evt)
+			if err != nil {
+				return err
+			}
+			for _, x := range res {
+				if x.Err == nil {
+					return nil
+				}
+			}
+			return errors.New("no relay took the proof")
+		})
+	}
+}

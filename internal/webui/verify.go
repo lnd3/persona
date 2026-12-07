@@ -13,6 +13,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip19"
 
+	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/ots"
 	"github.com/lnd3/persona/internal/release"
 	"github.com/lnd3/persona/internal/revocation"
@@ -36,6 +37,7 @@ func RelayVerify(relayURLs []string, esplora string) VerifyFunc {
 			Heights: func(ctx context.Context, ids []string) (map[string]int64, error) {
 				return r.ProvenHeights(ctx, ids, chain.Tip)
 			},
+			Granted: grant.Checker(r, chain.Tip),
 		}, app, tag, files)
 	}
 }

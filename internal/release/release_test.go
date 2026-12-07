@@ -6,11 +6,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nbd-wtf/go-nostr"
 
-	"github.com/lnd3/persona/internal/attestation"
 	"github.com/lnd3/persona/internal/buildattest"
+	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/revocation"
 )
@@ -114,17 +115,12 @@ func TestValueValidation(t *testing.T) {
 	}
 }
 
-func TestParseRequiresSelfClaim(t *testing.T) {
-	creator, other := newKey(t), newKey(t)
+func TestParse(t *testing.T) {
+	creator := newKey(t)
 	e := sign(t, creator, value(map[string]string{"x": hA}))
 	c, v, err := Parse(e)
 	if err != nil || c.SubjectKey != creator.PublicKey || v.Artifacts["x"] != hA {
 		t.Fatalf("round trip: %+v %+v %v", c, v, err)
-	}
-	cv, _ := value(map[string]string{"x": hA}).Canonical()
-	about, _ := attestation.New(creator, other.PublicKey, ClaimType, cv, "about someone else")
-	if _, _, err := Parse(about); err == nil {
-		t.Fatal("accepted a release claim about another key")
 	}
 	e.Tags = append(e.Tags, nostr.Tag{"x", "tampered"})
 	if _, _, err := Parse(e); err == nil {
@@ -270,5 +266,63 @@ func TestHashDir(t *testing.T) {
 	}
 	if _, err := HashDir(t.TempDir()); err == nil {
 		t.Fatal("empty dir accepted")
+	}
+}
+
+// A claim signed by another key for the creator counts only through a
+// grant (D003): Verify asks Granted, and without it ignores the claim.
+func TestVerifyGranted(t *testing.T) {
+	creator, build, stranger := newKey(t), newKey(t), newKey(t)
+	files := map[string]string{"persona-linux-amd64.tar.gz": hA}
+	byBuild, err := NewFor(build, creator.PublicKey, value(files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	byStranger, _ := NewFor(stranger, creator.PublicKey, value(map[string]string{"persona-linux-amd64.tar.gz": hB}))
+	if byBuild.Tags.Find("p").Value() != creator.PublicKey || byBuild.PubKey != build.PublicKey {
+		t.Fatal("NewFor names the creator as subject")
+	}
+	src := fakeSource{[]*nostr.Event{byBuild, byStranger}}
+	granted := func(_ context.Context, evt *nostr.Event, root string) (grant.Result, error) {
+		if evt.PubKey == build.PublicKey && root == creator.PublicKey {
+			return grant.Result{Status: grant.Valid, Path: []grant.Hop{{Grantor: creator.PublicKey, Grantee: build.PublicKey,
+				Label: "persona builds", NotAfter: time.Now().Add(24 * time.Hour)}}}, nil
+		}
+		return grant.Result{Status: grant.Invalid, Why: "no chain"}, nil
+	}
+
+	// Pending: listed as such, not OK, and the problem says to wait.
+	pending := func(context.Context, *nostr.Event, string) (grant.Result, error) {
+		return grant.Result{Status: grant.Pending, Why: "timestamps"}, nil
+	}
+	rep, _ := Verify(context.Background(), Inputs{Source: fakeSource{[]*nostr.Event{byBuild}}, Chain: active(creator.PublicKey),
+		Heights: heightsOf(nil), Granted: pending}, "persona", "v0.1.1", files)
+	if rep.OK || !rep.Signed[0].Pending || len(rep.Problems) != 1 || !strings.Contains(rep.Problems[0], "check again later") {
+		t.Fatalf("pending: %+v", rep)
+	}
+
+	// Without a grant checker, neither counts.
+	rep, _ = Verify(context.Background(), Inputs{Source: src, Chain: active(creator.PublicKey), Heights: heightsOf(nil)}, "persona", "v0.1.1", files)
+	if rep.OK || len(rep.Signed) != 0 {
+		t.Fatalf("counted without grants: %+v", rep)
+	}
+	// With it: the build key's claim counts, with its path; the
+	// stranger's is listed, not valid, and isn't a conflict.
+	rep, _ = Verify(context.Background(), Inputs{Source: src, Chain: active(creator.PublicKey), Heights: heightsOf(nil), Granted: granted},
+		"persona", "v0.1.1", files)
+	if !rep.OK || len(rep.Signed) != 2 || len(rep.Problems) != 0 {
+		t.Fatalf("want OK: %+v", rep)
+	}
+	for _, s := range rep.Signed {
+		switch s.Signer {
+		case build.PublicKey:
+			if !s.Valid || len(s.Via) != 1 || !strings.Contains(s.Why, "persona builds") {
+				t.Fatalf("build key's claim: %+v", s)
+			}
+		case stranger.PublicKey:
+			if s.Valid {
+				t.Fatalf("stranger's claim valid: %+v", s)
+			}
+		}
 	}
 }

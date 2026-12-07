@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/ots"
 	"github.com/lnd3/persona/internal/release"
 )
@@ -18,8 +19,9 @@ import (
 const releaseUsage = `
 Releases (creator-signed; hearth's org.cinderapps.hearth.software.release):
   persona release sign --app APP --tag TAG --commit SHA [--source https://REPO]
-         (--dir DIR | --artifact NAME=HEX ...) [--publish]
-                                     sign your release's file hashes as its creator;
+         (--dir DIR | --artifact NAME=HEX ...) [--for NPUB] [--publish]
+                                     sign your release's file hashes as its creator
+                                     (or, with --for, for a creator who granted you that);
                                      --publish also timestamps it (run 'persona ots upgrade'
                                      later), which keeps it valid if your key is revoked
   persona release verify --creator NPUB --app APP --tag TAG (--dir DIR | FILE ...)
@@ -85,6 +87,7 @@ func (a *app) cmdReleaseSign(args []string) error {
 	dir := fs.String("dir", "", "the release folder: hash every file in it except release.json")
 	pub := fs.Bool("publish", false, "publish and timestamp the claim as well as printing it")
 	timeout := fs.Duration("timeout", 30*time.Second, "overall publish timeout")
+	forCreator := fs.String("for", "", "sign for this creator (npub) under a grant, e.g. --as a build machine's utility key (D003)")
 	var arts multi
 	fs.Var(&arts, "artifact", "NAME=SHA256 (repeatable)")
 	if err := parse(fs, args); err != nil {
@@ -105,9 +108,18 @@ func (a *app) cmdReleaseSign(args []string) error {
 	if err != nil {
 		return err
 	}
-	evt, err := release.New(p, v)
+	creator := p.PublicKey
+	if *forCreator != "" {
+		if creator, err = parsePublic(*forCreator); err != nil {
+			return fmt.Errorf("--for: %w", err)
+		}
+	}
+	evt, err := release.NewFor(p, creator, v)
 	if err != nil {
 		return err
+	}
+	if creator != p.PublicKey {
+		fmt.Fprintf(a.stderr, "Signed for %s; it counts as theirs only while a grant you accepted allows it.\n", npubOf(creator))
 	}
 	return a.emit(&c, evt, *pub, *timeout)
 }
@@ -167,6 +179,7 @@ func (a *app) cmdReleaseVerify(args []string) error {
 		Heights: func(ctx context.Context, ids []string) (map[string]int64, error) {
 			return r.ProvenHeights(ctx, ids, chain.Tip)
 		},
+		Granted: grant.Checker(r, chain.Tip),
 	}, *appName, *tag, files)
 	if err != nil {
 		return err

@@ -192,7 +192,8 @@ function renderVerify(r) {
   lines.push(li(key));
   lines.push(li("Files checked: " + r.file_count));
   r.signed.forEach((s) => {
-    const label = !s.valid ? "Signed release (doesn't count): " : s.match ? "Signed release (matches): " : "Signed release (your files differ): ";
+    const label = s.pending ? "Signed release (waiting for its timestamp): "
+      : !s.valid ? "Signed release (doesn't count): " : s.match ? "Signed release (matches): " : "Signed release (your files differ): ";
     let t = label + s.why;
     if (!s.match) t += "; files that don't match: " + s.mismatch.join(", ");
     t += " · commit " + s.commit.slice(0, 12);

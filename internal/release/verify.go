@@ -10,6 +10,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 
 	"github.com/lnd3/persona/internal/buildattest"
+	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/revocation"
 )
 
@@ -23,6 +24,9 @@ type Inputs struct {
 	// Heights gives the lowest proven block height of each event id that
 	// has one (NIP-03); ids without a proof are absent.
 	Heights func(ctx context.Context, ids []string) (map[string]int64, error)
+	// Granted checks a claim signed by another key for creator, under
+	// a grant (D003). Nil: such claims never count.
+	Granted func(ctx context.Context, evt *nostr.Event, creator string) (grant.Result, error)
 }
 
 // Signed is one release claim by a key in the creator's chain for the
@@ -39,6 +43,12 @@ type Signed struct {
 	// Valid: the signing key was good when the claim was made (below).
 	Valid bool   `json:"valid"`
 	Why   string `json:"why"`
+	// Via: for a claim signed under a grant, the chain from the signer
+	// up to the creator (D003).
+	Via []grant.Hop `json:"via,omitempty"`
+	// Pending: signed under a grant that allows it, but not every
+	// timestamp is proven yet. Not Valid until it is.
+	Pending bool `json:"pending,omitempty"`
 }
 
 // Rebuild is one reproduced-build attestation about the creator's key
@@ -108,13 +118,20 @@ func Verify(ctx context.Context, in Inputs, app, tag string, files map[string]st
 		return rep, fmt.Errorf("release: the creator's key couldn't be resolved")
 	}
 
+	// Claims by the creator's keys, and claims about them (signed by
+	// others under a grant).
 	var claims []*nostr.Event
+	about := map[string][]*nostr.Event{}
 	for _, k := range keys {
 		evs, err := in.Source.Authored(ctx, k)
 		if err != nil {
 			return rep, err
 		}
 		claims = append(claims, evs...)
+		if about[k], err = in.Source.About(ctx, k); err != nil {
+			return rep, err
+		}
+		claims = append(claims, about[k]...)
 	}
 	type found struct {
 		evt *nostr.Event
@@ -128,7 +145,10 @@ func Verify(ctx context.Context, in Inputs, app, tag string, files map[string]st
 		}
 		seen[e.ID] = true
 		c, v, err := Parse(e)
-		if err != nil || v.App != app || v.Tag != tag || !slices.Contains(keys, c.AttesterKey) {
+		if err != nil || v.App != app || v.Tag != tag || !slices.Contains(keys, c.SubjectKey) {
+			continue
+		}
+		if c.AttesterKey != c.SubjectKey && in.Granted == nil {
 			continue
 		}
 		mine = append(mine, found{e, v})
@@ -151,7 +171,26 @@ func Verify(ctx context.Context, in Inputs, app, tag string, files map[string]st
 		s := Signed{Signer: f.evt.PubKey, EventID: f.evt.ID, Height: heights[f.evt.ID], Commit: f.v.Commit, Source: f.v.Source}
 		s.Mismatch = compare(files, f.v.Artifacts, true)
 		s.Match = len(s.Mismatch) == 0
-		s.Valid, s.Why = valid(s, revokedAt, in.Chain.Current)
+		if subj := f.evt.Tags.Find("p").Value(); subj != f.evt.PubKey {
+			g, err := in.Granted(ctx, f.evt, subj)
+			if err != nil {
+				return rep, err
+			}
+			s.Via = g.Path
+			s.Valid = g.Status == grant.Valid
+			s.Pending = g.Status == grant.Pending
+			s.Why = "under a grant: " + g.Why
+			if s.Valid && len(g.Path) > 0 {
+				top := g.Path[0]
+				label := top.Label
+				if label == "" {
+					label = "a grant"
+				}
+				s.Why = fmt.Sprintf("signed for the creator by %s under %q, granted until %s", top.Grantee[:12]+"…", label, top.NotAfter.Format("2006-01-02"))
+			}
+		} else {
+			s.Valid, s.Why = valid(s, revokedAt, in.Chain.Current)
+		}
 		rep.Signed = append(rep.Signed, s)
 	}
 	sort.Slice(rep.Signed, func(i, j int) bool { return rep.Signed[i].EventID < rep.Signed[j].EventID })
@@ -184,6 +223,8 @@ func Verify(ctx context.Context, in Inputs, app, tag string, files map[string]st
 	switch {
 	case len(rep.Signed) == 0:
 		rep.Problems = append(rep.Problems, fmt.Sprintf("no release claim for %s %s by this creator's key", app, tag))
+	case len(valids) == 0 && slices.ContainsFunc(rep.Signed, func(s Signed) bool { return s.Pending && s.Match }):
+		rep.Problems = append(rep.Problems, "signed under a grant, but its Bitcoin timestamps aren't proven yet (usually a few hours): check again later")
 	case len(valids) == 0:
 		rep.Problems = append(rep.Problems, "no release claim made with a key that was good at the time")
 	case !good:
@@ -205,11 +246,7 @@ func Verify(ctx context.Context, in Inputs, app, tag string, files map[string]st
 
 	// Rebuilds name the creator as subject (D006 §3), any key in the chain.
 	for _, k := range keys {
-		evs, err := in.Source.About(ctx, k)
-		if err != nil {
-			return rep, err
-		}
-		for _, e := range evs {
+		for _, e := range about[k] {
 			c, v, err := buildattest.Parse(e)
 			if err != nil || v.App != app || v.Tag != tag || c.SubjectKey != k {
 				continue

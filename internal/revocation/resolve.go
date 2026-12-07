@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/nbd-wtf/go-nostr"
 
@@ -387,7 +388,11 @@ func (s RelaySource) fetch(ctx context.Context, f nostr.Filter) ([]*nostr.Event,
 			return got.Events, nil
 		}
 	}
-	return nil, fmt.Errorf("revocation: no relay answered")
+	var errs []string
+	for _, r := range got.Results {
+		errs = append(errs, fmt.Sprintf("%s: %v", r.Relay, r.Err))
+	}
+	return nil, fmt.Errorf("revocation: no relay answered (%s)", strings.Join(errs, "; "))
 }
 
 func (s RelaySource) About(ctx context.Context, key string) ([]*nostr.Event, error) {

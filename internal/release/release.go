@@ -3,14 +3,15 @@
 // did the creator sign exactly these, is the key that signed them still
 // good (D002), and who else rebuilt them from source?
 //
-// The claim is an ordinary kind 3300 self-claim:
+// The claim is an ordinary kind 3300 claim:
 //
-//	attester = subject (p) = the creator
+//	subject (p) = the creator
+//	attester    = the creator, or a key the creator granted the claim
+//	              type to (D003: a build machine's utility key)
 //	claim_type  = ClaimType (hearth's namespace; hearth owns the name)
 //	claim_value = canonical JSON of Value
 //
-// One claim type serves every product: the product is Value.App and the
-// creator is whoever signed.
+// One claim type serves every product: the product is Value.App.
 package release
 
 import (
@@ -93,9 +94,25 @@ func New(creator identity.Persona, v Value) (*nostr.Event, error) {
 	return attestation.New(creator, creator.PublicKey, ClaimType, cv, summary)
 }
 
+// NewFor builds and signs the claim with a key acting for creator
+// under a grant (D003). It counts as the creator's only where a grant
+// chain from the creator allows it; Verify checks that.
+func NewFor(signer identity.Persona, creator string, v Value) (*nostr.Event, error) {
+	if creator == signer.PublicKey {
+		return New(signer, v)
+	}
+	cv, err := v.Canonical()
+	if err != nil {
+		return nil, err
+	}
+	summary := fmt.Sprintf("Release: %s %s (commit %s, %d artifacts), signed for its creator under a grant.", v.App, v.Tag, v.Commit[:12], len(v.Artifacts))
+	return attestation.New(signer, creator, ClaimType, cv, summary)
+}
+
 // Parse verifies evt and, if it's a release claim, returns its fields
-// and value. A release claim about someone else's key is rejected: only
-// the creator can sign their own release.
+// and value. The signer is the creator (SubjectKey) only when it equals
+// AttesterKey; otherwise it's a claim made under a grant, which counts
+// only after grant.Check.
 func Parse(evt *nostr.Event) (attestation.Claim, Value, error) {
 	c, err := attestation.Verify(evt)
 	if err != nil {
@@ -103,9 +120,6 @@ func Parse(evt *nostr.Event) (attestation.Claim, Value, error) {
 	}
 	if c.ClaimType != ClaimType {
 		return c, Value{}, fmt.Errorf("release: claim_type %q is not %q", c.ClaimType, ClaimType)
-	}
-	if c.SubjectKey != c.AttesterKey {
-		return c, Value{}, errors.New("release: not a self-claim (p must be the signer)")
 	}
 	var v Value
 	if err := json.Unmarshal([]byte(c.ClaimValue), &v); err != nil {

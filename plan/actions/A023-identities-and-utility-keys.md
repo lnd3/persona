@@ -31,11 +31,16 @@ build machine ([[A021]]) wait on it. Decisions made by the user
       `$PERSONA_AS`) on every command; `ui` refuses `--as` until the app
       handles several keys
 - [ ] App: one passphrase unlocks every key under it
-- [ ] `grant`, `grant_accept`, `grant_withdraw` claims; `persona grant`,
-      `accept`, `withdraw`; attenuation, depth and never-grantable checks
-- [ ] Checker: walk the chain with OTS-proven times, withdrawals
-      ordered; `persona check`; `release verify --json` gains `via`;
-      a test for each failing hop
+- [x] `grant`, `grant_accept`, `grant_withdraw` claims (`internal/grant`);
+      `persona grant`, `grant accept|withdraw|check|list`; attenuation,
+      depth and never-grantable checks
+- [x] Checker: walk the chain with OTS-proven times (block times from
+      the checked headers), withdrawals ordered; `grant check`;
+      `release sign --for`, and `release verify` (CLI and app panel)
+      counts a release signed under a grant, with `via`; a test for each
+      failing hop, mutation-checked
+- [ ] Live: the throwaway chain published 2026-12-07 turns valid once
+      its timestamps are upgraded (`persona ots upgrade`, per key)
 - [ ] NIP-32 `L`/`l` labels on every claim persona signs
 - [ ] App UI: the tree, make/export/withdraw, act-as switcher; watch
       covers every identity and reports grants you didn't make
@@ -70,3 +75,37 @@ several identities in the keystore and CLI.
   key's own passphrase, signing with the chosen key, export to a
   "build machine" and import there under the machine's passphrase.
   Checked with the real binary.
+
+2026-12-07 — Grants built and checked live.
+- **`internal/grant`:** the three claims and `Check`. A claim counts for
+  a root if the root signed it, or a chain of accepted grants (at most
+  3) allows it: each hop's grant, minus withdrawals that came first,
+  covers the act below it (the claim at the bottom, a narrower grant
+  and the right to grant above); each act is OTS-proven by its grant's
+  `not_after` and its `created_at` is inside the window, otherwise
+  "pending"; a withdrawal by the grantee or any grantor at or above
+  counts unless the act is proven in an earlier block; revoked keys fail
+  closed. Mutation-checked: dropping the withdrawal ordering, the
+  attenuation window, the expiry, the right to grant, the depth limit or
+  the same-block rule each fails a test.
+- **Block times:** grant windows are dates and proofs are heights, so
+  `ots.Esplora` now also returns each checked header's timestamp
+  (`BlockTime`). Miners set it within about two hours; fine for windows
+  in days.
+- **Releases:** `release sign --for NPUB` signs as a utility key with
+  `p` = the creator; `release verify` reads claims about the creator's
+  keys too and counts one signed by another key only through
+  `grant.Check`, reporting the path (`via`) or "pending".
+- **CLI:** `persona grant --to NPUB|LABEL --can NAME[:field=value,...]
+  [--days N] [--label L] [--publish]` (with a local grantee, its
+  acceptance is signed too), `grant accept`, `grant withdraw [--can]`,
+  `grant check --root`, `grant list`.
+- **Live** (throwaway keys, nos.lol, OTS calendars, mempool.space): a
+  grant and acceptance published, a release signed by the utility key
+  for the main key; `grant check` and `release verify` find the chain
+  and say "pending" until the timestamps confirm; `grant list` shows the
+  grant from both sides.
+- **Found doing it:** each relay query opened its own websocket, and a
+  release check with grants made enough of them for nos.lol to answer
+  429. `internal/relays` now reuses one connection per relay. The
+  "no relay answered" error now says what each relay said.

@@ -126,10 +126,38 @@ func Fetch(ctx context.Context, filter nostr.Filter, urls []string) (Fetched, er
 }
 
 func queryOne(ctx context.Context, filter nostr.Filter, url string) ([]*nostr.Event, error) {
-	r, err := nostr.RelayConnect(ctx, url)
+	r, err := conn(ctx, url)
 	if err != nil {
 		return nil, fmt.Errorf("connect: %w", err)
 	}
-	defer r.Close()
 	return r.QuerySync(ctx, filter)
+}
+
+// One connection per relay, reused while it stays up. A check (a
+// release with grants, a revocation chain) makes a dozen queries; a
+// new websocket for each gets public relays to answer 429.
+var (
+	connMu sync.Mutex
+	conns  = map[string]*nostr.Relay{}
+)
+
+func conn(ctx context.Context, url string) (*nostr.Relay, error) {
+	connMu.Lock()
+	r, ok := conns[url]
+	connMu.Unlock()
+	if ok && r.IsConnected() {
+		return r, nil
+	}
+	r, err := nostr.RelayConnect(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	connMu.Lock()
+	defer connMu.Unlock()
+	if old, ok := conns[url]; ok && old != r && old.IsConnected() {
+		r.Close() // another query connected first
+		return old, nil
+	}
+	conns[url] = r
+	return r, nil
 }

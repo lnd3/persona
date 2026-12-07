@@ -54,8 +54,15 @@ Everything in the app is also a command; `persona help` lists them all.
 - **Several keys (D003):** `keys list|new|export|import`. Keep more
   than one identity (yours, an organisation's) and utility keys for
   machines; every command takes `--as LABEL|NPUB`, and uses the main
-  key without it. Grants between keys (time-limited capabilities,
-  accepted by the grantee, withdrawable) are being built.
+  key without it.
+- **Grants (D003):** `grant`, `grant accept|withdraw|check|list`. One
+  key lets another act for it: named capabilities (a claim type such as
+  release signing, or an application's own permission), for at most a
+  year, counting only once the grantee accepts, and withdrawable in
+  part or whole. A build machine's utility key signs releases with
+  `release sign --for CREATOR`, and `release verify` counts them through
+  the grant. A stolen grantee key can do what it was granted until the
+  grant ends or is withdrawn; keep grants short.
 - **Revocation and migration (D002):** `migrate`, `revoke`,
   `successor accept`, `guardian revoke`, `resolve`, `watch`. Revocation
   claims are Bitcoin-timestamped (`ots stamp`, `ots upgrade`) and have

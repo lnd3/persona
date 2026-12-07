@@ -43,12 +43,19 @@ type Esplora struct {
 
 	mu    sync.Mutex
 	roots map[int64]chainhash.Hash
+	times map[int64]time.Time
+}
+
+// BlockTimer is a Chain that also gives a block's time, from the same
+// checked header. Grant windows (D003) are dates, proofs are heights.
+type BlockTimer interface {
+	BlockTime(height int64) (time.Time, error)
 }
 
 // NewEsplora returns an Esplora client with a 20s per-request timeout.
 func NewEsplora(baseURL string) *Esplora {
 	return &Esplora{BaseURL: strings.TrimRight(baseURL, "/"), Client: &http.Client{Timeout: 20 * time.Second},
-		roots: map[int64]chainhash.Hash{}}
+		roots: map[int64]chainhash.Hash{}, times: map[int64]time.Time{}}
 }
 
 func (e *Esplora) get(path string) (string, error) {
@@ -115,8 +122,30 @@ func (e *Esplora) MerkleRoot(height int64) (chainhash.Hash, error) {
 	}
 	e.mu.Lock()
 	e.roots[height] = hdr.MerkleRoot
+	if e.times == nil {
+		e.times = map[int64]time.Time{}
+	}
+	e.times[height] = hdr.Timestamp.UTC()
 	e.mu.Unlock()
 	return hdr.MerkleRoot, nil
+}
+
+// BlockTime is the timestamp in the block's checked header. Miners set
+// it, within about two hours of the real time; good enough for windows
+// measured in days.
+func (e *Esplora) BlockTime(height int64) (time.Time, error) {
+	e.mu.Lock()
+	t, ok := e.times[height]
+	e.mu.Unlock()
+	if ok {
+		return t, nil
+	}
+	if _, err := e.MerkleRoot(height); err != nil {
+		return time.Time{}, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.times[height], nil
 }
 
 // CheckHeader checks that hdr hashes to want and that the hash meets

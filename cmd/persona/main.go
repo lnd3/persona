@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 
 	"github.com/lnd3/persona/internal/buildattest"
 	"github.com/lnd3/persona/internal/identity"
+	"github.com/lnd3/persona/internal/keyring"
 	"github.com/lnd3/persona/internal/keystore"
 	"github.com/lnd3/persona/internal/relays"
 	"github.com/lnd3/persona/internal/tray"
@@ -48,6 +50,7 @@ Usage:
                                      of --creator when the release names no creator
 
 Common flags (after the subcommand):
+  --as LABEL|NPUB         the key to act as (default: main; see persona keys)
   --keystore PATH         keystore file (default: $PERSONA_KEYSTORE or <config dir>/persona/keystore.age)
   --passphrase-file PATH  read the passphrase from a file instead of prompting
   --relay URL             relay to use; repeatable (default: wss://nos.lol)
@@ -100,7 +103,7 @@ func (a *app) run(args []string) error {
 		return a.launch(false)
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprint(a.stdout, usage+revocationUsage+releaseUsage+uiUsage)
+		fmt.Fprint(a.stdout, usage+revocationUsage+releaseUsage+uiUsage+keysUsage)
 		return nil
 	}
 	cmd, rest := args[0], args[1:]
@@ -116,6 +119,8 @@ func (a *app) run(args []string) error {
 	case "version", "--version":
 		fmt.Fprintln(a.stdout, "persona", version)
 		return nil
+	case "keys":
+		return a.cmdKeys(rest)
 	case "init":
 		return a.cmdInit(rest)
 	case "whoami":
@@ -155,6 +160,7 @@ func (a *app) run(args []string) error {
 // common holds the flags every subcommand shares.
 type common struct {
 	keystore       string
+	as             string
 	passphraseFile string
 	relays         multi
 }
@@ -168,6 +174,7 @@ func (a *app) flags(name string, c *common) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(a.stderr)
 	fs.StringVar(&c.keystore, "keystore", "", "keystore file")
+	fs.StringVar(&c.as, "as", "", "the key to act as: a label from `persona keys list`, or an npub")
 	fs.StringVar(&c.passphraseFile, "passphrase-file", "", "read the passphrase from this file")
 	fs.Var(&c.relays, "relay", "relay URL (repeatable)")
 	return fs
@@ -180,18 +187,53 @@ func (c *common) relayList() []string {
 	return c.relays
 }
 
+// store is the keystore a command acts on: --keystore if given, else
+// the key --as names (or $PERSONA_AS), else the main key.
 func (a *app) store(c *common) (keystore.FileStore, error) {
-	path := c.keystore
-	if path == "" {
-		path = a.getenv("PERSONA_KEYSTORE")
+	as := c.as
+	if as == "" {
+		as = a.getenv("PERSONA_AS")
 	}
-	if path == "" {
-		var err error
-		if path, err = keystore.DefaultPath(); err != nil {
+	if c.keystore != "" {
+		if c.as != "" {
+			return keystore.FileStore{}, errors.New("give --keystore or --as, not both")
+		}
+		return keystore.FileStore{Path: c.keystore, WorkFactor: a.workFactor}, nil
+	}
+	if as != "" && as != keyring.Main {
+		r, err := a.ring()
+		if err != nil {
 			return keystore.FileStore{}, err
 		}
+		e, err := r.Find(as)
+		if err != nil {
+			return keystore.FileStore{}, err
+		}
+		return r.Store(e), nil
+	}
+	path, err := a.mainPath()
+	if err != nil {
+		return keystore.FileStore{}, err
 	}
 	return keystore.FileStore{Path: path, WorkFactor: a.workFactor}, nil
+}
+
+// mainPath is the main key's keystore: $PERSONA_KEYSTORE, or
+// keystore.age in persona's config folder.
+func (a *app) mainPath() (string, error) {
+	if p := a.getenv("PERSONA_KEYSTORE"); p != "" {
+		return p, nil
+	}
+	return keystore.DefaultPath()
+}
+
+// ring is every key on this machine, in the main key's folder.
+func (a *app) ring() (keyring.Ring, error) {
+	p, err := a.mainPath()
+	if err != nil {
+		return keyring.Ring{}, err
+	}
+	return keyring.Ring{Root: filepath.Dir(p), WorkFactor: a.workFactor}, nil
 }
 
 // secret reads one secret line: from --passphrase-file if given, from
@@ -256,38 +298,11 @@ func (a *app) cmdInit(args []string) error {
 	if s.Exists() {
 		return fmt.Errorf("%w: %s", keystore.ErrExists, s.Path)
 	}
-	var p identity.Persona
-	if *imp {
-		raw, err := a.secret("Private key (nsec or hex): ", "", false)
-		if err != nil {
-			return err
-		}
-		p, err = parsePrivate(strings.TrimSpace(string(raw)))
-		clear(raw)
-		if err != nil {
-			return err
-		}
-	} else if p, err = identity.New(); err != nil {
-		return err
-	}
-	pass, err := a.secret("New passphrase: ", c.passphraseFile, false)
+	p, pass, err := a.newKey(&c, *imp)
 	if err != nil {
 		return err
 	}
 	defer clear(pass)
-	if len(pass) == 0 {
-		return errors.New("empty passphrase")
-	}
-	if a.stdinIsTerminal && c.passphraseFile == "" {
-		again, err := a.secret("Repeat passphrase: ", "", false)
-		if err != nil {
-			return err
-		}
-		defer clear(again)
-		if string(again) != string(pass) {
-			return errors.New("passphrases don't match")
-		}
-	}
 	if err := s.Create(pass, keystore.NewRecord(p)); err != nil {
 		return err
 	}
@@ -296,6 +311,52 @@ func (a *app) cmdInit(args []string) error {
 	fmt.Fprintf(a.stderr, "Key stored, encrypted, in %s\n", s.Path)
 	fmt.Fprintln(a.stdout, npub)
 	return nil
+}
+
+// newKey makes (or, with imp, reads) a private key and asks for the
+// passphrase to keep it under.
+func (a *app) newKey(c *common, imp bool) (identity.Persona, []byte, error) {
+	var p identity.Persona
+	var err error
+	if imp {
+		raw, err := a.secret("Private key (nsec or hex): ", "", false)
+		if err != nil {
+			return p, nil, err
+		}
+		p, err = parsePrivate(strings.TrimSpace(string(raw)))
+		clear(raw)
+		if err != nil {
+			return p, nil, err
+		}
+	} else if p, err = identity.New(); err != nil {
+		return p, nil, err
+	}
+	pass, err := a.newPassphrase(c.passphraseFile)
+	return p, pass, err
+}
+
+// newPassphrase asks for a new passphrase, twice at a terminal.
+func (a *app) newPassphrase(file string) ([]byte, error) {
+	pass, err := a.secret("New passphrase: ", file, false)
+	if err != nil {
+		return nil, err
+	}
+	if len(pass) == 0 {
+		return nil, errors.New("empty passphrase")
+	}
+	if a.stdinIsTerminal && file == "" {
+		again, err := a.secret("Repeat passphrase: ", "", false)
+		if err != nil {
+			clear(pass)
+			return nil, err
+		}
+		defer clear(again)
+		if string(again) != string(pass) {
+			clear(pass)
+			return nil, errors.New("passphrases don't match")
+		}
+	}
+	return pass, nil
 }
 
 func parsePrivate(s string) (identity.Persona, error) {

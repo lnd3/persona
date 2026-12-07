@@ -24,10 +24,13 @@ build machine ([[A021]]) wait on it. Decisions made by the user
 ## Tasks
 
 - [x] The user's decisions in D003
-- [ ] Keystore: one file per key in `keys/`, migrate `keystore.age` in,
-      one passphrase unlocks all keys under it
-- [ ] CLI: `persona keys list|new|export|import`, `--as` on every
-      signing command
+- [x] Keyring: the main key stays at `keystore.age` (nothing moved);
+      every other key in `keys/<label>/` with its own watch list,
+      archives and timestamps (`internal/keyring`)
+- [x] CLI: `persona keys list|new|export|import`, `--as` (and
+      `$PERSONA_AS`) on every command; `ui` refuses `--as` until the app
+      handles several keys
+- [ ] App: one passphrase unlocks every key under it
 - [ ] `grant`, `grant_accept`, `grant_withdraw` claims; `persona grant`,
       `accept`, `withdraw`; attenuation, depth and never-grantable checks
 - [ ] Checker: walk the chain with OTS-proven times, withdrawals
@@ -49,3 +52,21 @@ identities and the utility identity tree.
 2026-12-07 — The user's decisions made; widened to grants with
 withdrawal ("decentralized permission control"). Building starts with
 several identities in the keystore and CLI.
+
+2026-12-07 — Several keys, first part, built.
+- **Layout:** the main key stays where it always was, so existing
+  installs need no migration. Each other key gets its own folder,
+  `keys/<label>/`, with the same files a single key has (keystore,
+  watch list, archived generations, pending timestamps), so revocation,
+  migration and watch work per key unchanged. `key.json` records the
+  role (identity or utility); a label is local only.
+- **CLI:** `keys list [--json]`, `keys new LABEL [--utility]
+  [--import]`, `keys export LABEL --out FILE` (under a new passphrase),
+  `keys import FILE --label L` (keeps the export's passphrase, for a
+  machine's secret store). `--as LABEL|NPUB` or `$PERSONA_AS` picks the
+  key; `--keystore` still overrides, and not together with `--as`.
+- **Tests:** the keyring (layout, lookup by label/npub/hex, refusals);
+  the CLI end to end: three keys, `--as` by label, npub and env, each
+  key's own passphrase, signing with the chosen key, export to a
+  "build machine" and import there under the machine's passphrase.
+  Checked with the real binary.

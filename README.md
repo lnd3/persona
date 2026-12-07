@@ -51,6 +51,11 @@ Everything in the app is also a command; `persona help` lists them all.
 
 - **Your key:** `init`, `whoami`, `sign`, `publish`, `verify` — create
   or import a key and sign, publish and check Nostr events.
+- **Several keys (D003):** `keys list|new|export|import`. Keep more
+  than one identity (yours, an organisation's) and utility keys for
+  machines; every command takes `--as LABEL|NPUB`, and uses the main
+  key without it. Grants between keys (time-limited capabilities,
+  accepted by the grantee, withdrawable) are being built.
 - **Revocation and migration (D002):** `migrate`, `revoke`,
   `successor accept`, `guardian revoke`, `resolve`, `watch`. Revocation
   claims are Bitcoin-timestamped (`ots stamp`, `ots upgrade`) and have

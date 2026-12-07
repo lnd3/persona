@@ -54,6 +54,9 @@ func (e inUse) Error() string {
 // uiDir is the directory the running app announces itself in: the
 // keystore's.
 func (a *app) uiDir(c *common) (string, error) {
+	if c.as != "" {
+		return "", errors.New("the app runs for the main key; leave out --as (choosing among keys in the app comes with D003)")
+	}
 	s, err := a.store(c)
 	if err != nil {
 		return "", err
@@ -171,6 +174,9 @@ func alertText(rep watch.Report) string {
 // runUI serves until Ctrl-C, SIGTERM, `persona quit` or the tray's
 // Quit. Only ever on a loopback address.
 func (a *app) runUI(c *common, addr string, openBrowser, useTray bool, every time.Duration) error {
+	if c.as != "" {
+		return errors.New("the app runs for the main key; leave out --as (choosing among keys in the app comes with D003)")
+	}
 	store, err := a.store(c)
 	if err != nil {
 		return err

@@ -37,7 +37,9 @@ func newWorld(t *testing.T) *world {
 	return &world{t: t, events: map[string][]*nostr.Event{}, proofs: map[string]Proof{}, revoked: map[string]int64{}, block: 900_000}
 }
 
-func (w *world) Authored(_ context.Context, k string) ([]*nostr.Event, error) { return w.events[k], nil }
+func (w *world) Authored(_ context.Context, k string) ([]*nostr.Event, error) {
+	return w.events[k], nil
+}
 
 // add publishes evt, unproven.
 func (w *world) add(evt *nostr.Event, err error) *nostr.Event {

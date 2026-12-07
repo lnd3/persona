@@ -73,7 +73,7 @@ the risk of a tampered download; it doesn't remove it.
 
 ## Status
 
-The current release is **v0.1.4**. Identity, relative trust, recovery,
+The current release is **v0.1.5**. Identity, relative trust, recovery,
 revocation, payment (L402) and the desktop app are built and tested.
 The browser-extension signer is discontinued: websites will reach the
 app's key through NIP-46 remote signing instead (planned). The Bitcoin escrow layer is

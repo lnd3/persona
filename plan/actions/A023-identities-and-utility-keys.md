@@ -56,8 +56,10 @@ build machine ([[A021]]) wait on it. Decisions made by the user
       published policy for readers to adopt
 - [ ] Release machine: a utility key for persona's releases; persona's
       `release.json` gets `creator`; sign a real release with it
+- [x] Tell hearth the formats: hearth plan/inbox/I005 (`via`, the
+      verdict JSON, NIP-32 labels), 2026-12-08
 - [ ] Tell superplan the design's id (reply to
-      persona-idea-20261202T010000Z) and hearth what `via` looks like
+      persona-idea-20261202T010000Z)
 
 ## Log
 
@@ -200,3 +202,8 @@ claim_type, ignores other namespaces, and still accepts unlabelled
 claims from before. Tests mutation-checked (all caught). Live: a
 labelled release claim by a throwaway key on nos.lol and a local relay;
 both return it for `#l` = its type and nothing for another type.
+
+2026-12-08 — hearth told the formats in its plan/inbox/I005: release
+claims under a grant and the `via` chain (signer first, creator last),
+`release verify --json` as the verdict with one report per creator,
+and the NIP-32 labels, suggesting hearth label its own claims too.

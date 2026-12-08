@@ -58,8 +58,8 @@ build machine ([[A021]]) wait on it. Decisions made by the user
       `release.json` gets `creator`; sign a real release with it
 - [x] Tell hearth the formats: hearth plan/inbox/I005 (`via`, the
       verdict JSON, NIP-32 labels), 2026-12-08
-- [ ] Tell superplan the design's id (reply to
-      persona-idea-20261202T010000Z)
+- [x] Tell superplan the design's id (reply to
+      persona-idea-20261202T010000Z): superplan plan/inbox/I016, 2026-12-08
 
 ## Log
 
@@ -207,3 +207,7 @@ both return it for `#l` = its type and nothing for another type.
 claims under a grant and the `via` chain (signer first, creator last),
 `release verify --json` as the verdict with one report per creator,
 and the NIP-32 labels, suggesting hearth label its own claims too.
+
+2026-12-08 — superplan told: D003/A023 in its plan/inbox/I016 (reply to
+persona-idea-20261202T010000Z), with what changed from its suggested
+shape, what hearth gets, the labels, and what's still open.

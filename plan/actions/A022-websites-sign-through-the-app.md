@@ -1,7 +1,7 @@
 ---
 id: A022
 title: Websites sign through the app - NIP-46 remote signing, and solemn.network's signing steps opened in the app
-status: IN_PROGRESS
+status: DONE
 design: D001
 project: P001
 depends:
@@ -53,9 +53,9 @@ parties talking.
       (nostr-tools 2.26 BunkerSigner in Chromium, local relay)
 - [x] The app's own release with this (v0.1.6; v0.1.7 is the one on hearth)
 - [x] solemn.network's pages accept a NIP-46 connection next to NIP-07
-- [ ] "Open in persona" for `/attest` and `/recovery`: probably not
-      needed once those pages speak NIP-46 (the app then signs their
-      steps); the user to decide
+- [x] "Open in persona" for `/attest` and `/recovery`: dropped by the
+      user (2026-12-08); those pages speak NIP-46, so the app signs
+      their steps directly
 
 ## Log
 
@@ -118,5 +118,5 @@ NIP-46 plus "open in the app". Cleanup shipped first.
   a reload, signs. No page errors (only the site's missing favicon); no
   overflow on a 390 px phone. relay.damus.io answered 503 during the
   first run, so it was swapped for relay.primal.net.
-- **"Open in persona":** not built; these pages now get the app's
-  signature directly. Left for the user to confirm.
+- **"Open in persona":** dropped by the user; these pages get the
+  app's signature directly.

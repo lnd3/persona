@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-08 17:03:02 UTC*
+*Last updated: 2026-12-08 23:57:35 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -57,7 +57,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [A019](actions/A019-installable-persona-app.md) | Installable persona app (CLI + local UI) distributed through hearth | IN_PROGRESS | D001 | TBD |
 | [A020](actions/A020-extension-app-signing-bridge.md) | Extension ↔ installed app signing bridge (one key, not two) | CANCELLED | D001 | TBD |
 | [A021](actions/A021-creator-signed-releases-and-release-verification.md) | Creator-signed releases and a release verification procedure (who made it, who reproduced it, is the creator's key still good) | IN_PROGRESS | D001 | TBD |
-| [A022](actions/A022-websites-sign-through-the-app.md) | Websites sign through the app - NIP-46 remote signing, and solemn.network's signing steps opened in the app | IN_PROGRESS | D001 | TBD |
+| [A022](actions/A022-websites-sign-through-the-app.md) | Websites sign through the app - NIP-46 remote signing, and solemn.network's signing steps opened in the app | DONE | D001 | TBD |
 | [A023](actions/A023-identities-and-utility-keys.md) | Several identities in the app, and grants - two-way attested, time-limited, withdrawable capabilities (D003) | IN_PROGRESS | D003 | TBD |
 
 ---

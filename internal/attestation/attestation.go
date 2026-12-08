@@ -32,6 +32,27 @@ const Kind = 3300
 // fixed at A003 implementation time (see plan/actions/A003's Log).
 var claimTypeRE = regexp.MustCompile(`^[a-z0-9]+([_-][a-z0-9]+)*(\.[a-z0-9]+([_-][a-z0-9]+)*)+$`)
 
+// LabelNamespace is the NIP-32 namespace persona's claims label
+// themselves under. Relays only index single-letter tags, so
+// "claim_type" can't be queried; the labels ["L", LabelNamespace] and
+// ["l", claim_type, LabelNamespace] can, which lets anyone ask relays
+// for every claim of one type (LabelFilter). A label is only an index:
+// the claim_type tag is what a claim says, and Verify refuses a claim
+// whose label in this namespace disagrees with it.
+const LabelNamespace = "network.solemn"
+
+// Labels are the NIP-32 tags for a claim of claimType.
+func Labels(claimType string) nostr.Tags {
+	return nostr.Tags{{"L", LabelNamespace}, {"l", claimType, LabelNamespace}}
+}
+
+// LabelFilter asks relays for claims of claimType. What comes back
+// still has to pass Verify and be checked for its claim_type: anyone
+// can label anything.
+func LabelFilter(claimType string) nostr.Filter {
+	return nostr.Filter{Kinds: []int{Kind}, Tags: nostr.TagMap{"L": {LabelNamespace}, "l": {claimType}}}
+}
+
 // ErrInvalidClaimType is returned when a claim_type isn't
 // reverse-domain namespaced per D001's governance resolution.
 var ErrInvalidClaimType = errors.New("attestation: claim_type must be reverse-domain namespaced (e.g. \"org.example.skill.rust\")")
@@ -68,6 +89,7 @@ func New(attester identity.Persona, subjectPubKey, claimType, claimValue, summar
 			{"claim_value", claimValue},
 		},
 	}
+	evt.Tags = append(evt.Tags, Labels(claimType)...)
 	if err := evt.Sign(attester.PrivateKey); err != nil {
 		return nil, err
 	}
@@ -110,6 +132,11 @@ func Verify(evt *nostr.Event) (Claim, error) {
 	}
 	if err := ValidateClaimType(claimType); err != nil {
 		return Claim{}, err
+	}
+	for _, t := range evt.Tags {
+		if len(t) >= 3 && t[0] == "l" && t[2] == LabelNamespace && t[1] != claimType {
+			return Claim{}, fmt.Errorf("attestation: labelled %q but its claim_type is %q", t[1], claimType)
+		}
 	}
 
 	return Claim{

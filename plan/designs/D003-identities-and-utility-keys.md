@@ -274,3 +274,6 @@ above. The user raised thresholds; see "Open: thresholds".
 2026-12-08 — The user decided thresholds are the reader's policy,
 per-act co-signing first. Built for releases: several creators (all
 must sign) and N different signing keys.
+
+2026-12-08 — NIP-32 labels built (see "Also"); `Verify` refuses a claim
+whose `network.solemn` label disagrees with its claim_type.

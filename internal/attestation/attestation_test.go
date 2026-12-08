@@ -132,3 +132,45 @@ func TestPublishAndFetchRoundTrip(t *testing.T) {
 		t.Fatalf("published event %s not found in %d fetched events", evt.ID, len(events))
 	}
 }
+
+func TestLabels(t *testing.T) {
+	attester, subject := mustPersona(t), mustPersona(t)
+	const ct = "org.cinderapps.hearth.software.release"
+	evt, err := New(attester, subject.PublicKey, ct, "{}", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Labelled, and the label filter matches it.
+	if evt.Tags.Find("L").Value() != LabelNamespace {
+		t.Fatalf("no L tag: %v", evt.Tags)
+	}
+	if l := evt.Tags.Find("l"); len(l) != 3 || l[1] != ct || l[2] != LabelNamespace {
+		t.Fatalf("l tag %v", l)
+	}
+	if !LabelFilter(ct).Matches(evt) || LabelFilter("org.example.other").Matches(evt) {
+		t.Fatal("LabelFilter")
+	}
+
+	sign := func(tags nostr.Tags) *nostr.Event {
+		e := &nostr.Event{Kind: Kind, CreatedAt: nostr.Now(), Tags: tags}
+		if err := e.Sign(attester.PrivateKey); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	base := nostr.Tags{{"p", subject.PublicKey}, {"claim_type", ct}, {"claim_value", "{}"}}
+	// Claims from before labels still verify.
+	if _, err := Verify(sign(base)); err != nil {
+		t.Fatalf("unlabelled: %v", err)
+	}
+	// A label in our namespace that disagrees with claim_type is refused;
+	// labels in other namespaces are none of our business.
+	lie := append(append(nostr.Tags{}, base...), nostr.Tag{"L", LabelNamespace}, nostr.Tag{"l", "network.solemn.core.trust", LabelNamespace})
+	if _, err := Verify(sign(lie)); err == nil {
+		t.Fatal("a claim labelled as another type verified")
+	}
+	other := append(append(nostr.Tags{}, base...), nostr.Tag{"L", "ugc"}, nostr.Tag{"l", "whatever", "ugc"})
+	if _, err := Verify(sign(other)); err != nil {
+		t.Fatalf("another namespace's label: %v", err)
+	}
+}

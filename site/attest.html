@@ -207,7 +207,9 @@
       const template = {
         kind: KIND,
         created_at: Math.floor(Date.now() / 1000),
-        tags: [["p", subjectPubkey], ["claim_type", claimType], ["claim_value", claimValue]],
+        // NIP-32 labels: relays can't filter on claim_type, but can on these.
+        tags: [["p", subjectPubkey], ["claim_type", claimType], ["claim_value", claimValue],
+          ["L", "network.solemn"], ["l", claimType, "network.solemn"]],
         content: summary,
       };
 

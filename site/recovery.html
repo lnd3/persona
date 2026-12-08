@@ -259,7 +259,7 @@
       for (const [i, line] of lines.entries()) {
         const guardianPubkey = resolvePubkey(line);
         const { signed } = await signAndPublish(
-          [["p", guardianPubkey], ["claim_type", GUARDIAN_CLAIM_TYPE], ["claim_value", value]],
+          [["p", guardianPubkey], ["claim_type", GUARDIAN_CLAIM_TYPE], ["claim_value", value], ["L", "network.solemn"], ["l", GUARDIAN_CLAIM_TYPE, "network.solemn"]],
           "recovery guardian designation",
           resultBox,
           `guardian ${i + 1}/${total}`,
@@ -293,7 +293,7 @@
         throw new Error("group ID and nonce are both hex strings — check for typos");
       }
       const { signed } = await signAndPublish(
-        [["p", ownerPubkey], ["claim_type", CONFIRM_CLAIM_TYPE], ["claim_value", `${groupId}:${nonce}`]],
+        [["p", ownerPubkey], ["claim_type", CONFIRM_CLAIM_TYPE], ["claim_value", `${groupId}:${nonce}`], ["L", "network.solemn"], ["l", CONFIRM_CLAIM_TYPE, "network.solemn"]],
         "recovery confirmation",
         resultBox,
         "your confirmation",

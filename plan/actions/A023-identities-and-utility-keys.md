@@ -41,7 +41,8 @@ build machine ([[A021]]) wait on it. Decisions made by the user
       failing hop, mutation-checked
 - [ ] Live: the throwaway chain published 2026-12-07 turns valid once
       its timestamps are upgraded (`persona ots upgrade`, per key)
-- [ ] NIP-32 `L`/`l` labels on every claim persona signs
+- [x] NIP-32 `L`/`l` labels on every claim persona signs (the site's
+      attest and recovery pages too; deploy pending the user)
 - [x] App UI: keys list, new key, act-as switcher, grants given and
       held (give, accept, withdraw all or one capability); watch covers
       every key and reports grants you didn't make; the app finishes
@@ -187,3 +188,15 @@ nothing depends on the old one. The app's panel has the same.
   fails, two creators with only A signed fails naming creator 2, both
   signed with need 2 passes, need 3 fails. Same in Chromium through
   the panel; no page errors.
+
+2026-12-08 — NIP-32 labels. Every claim carries `["L",
+"network.solemn"]` and `["l", claim_type, "network.solemn"]`: in
+`attestation.New` (so every Go claim: grants, releases, rebuilds,
+revocations, recovery), the paid-claim path (`payment.Finalize`), and
+the site's attest and recovery pages. `attestation.LabelFilter(type)`
+asks relays for one claim type. A label is only an index: `Verify`
+refuses a claim whose label in our namespace disagrees with its
+claim_type, ignores other namespaces, and still accepts unlabelled
+claims from before. Tests mutation-checked (all caught). Live: a
+labelled release claim by a throwaway key on nos.lol and a local relay;
+both return it for `#l` = its type and nothing for another type.

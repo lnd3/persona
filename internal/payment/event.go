@@ -71,6 +71,7 @@ func (p PendingClaim) Finalize(attester identity.Persona, summary string, receip
 		{"claim_type", p.ClaimType},
 		{"claim_value", p.ClaimValue},
 	}
+	tags = append(tags, attestation.Labels(p.ClaimType)...)
 	if receipt != nil {
 		encoded, err := EncodeReceipt(*receipt)
 		if err != nil {

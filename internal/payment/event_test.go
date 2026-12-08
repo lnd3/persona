@@ -38,6 +38,9 @@ func TestFinalizeWithReceiptRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Finalize: %v", err)
 	}
+	if !attestation.LabelFilter("network.solemn.core.skill").Matches(evt) {
+		t.Fatalf("paid claim isn't labelled: %v", evt.Tags)
+	}
 
 	claim, err := attestation.Verify(evt)
 	if err != nil {

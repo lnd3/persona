@@ -85,10 +85,12 @@ the risk of a tampered download; it doesn't remove it.
 
 ## Status
 
-The current release is **v0.1.5**. Identity, relative trust, recovery,
+The current release is **v0.1.6**. Identity, relative trust, recovery,
 revocation, payment (L402) and the desktop app are built and tested.
-The browser-extension signer is discontinued: websites will reach the
-app's key through NIP-46 remote signing instead (planned). The Bitcoin escrow layer is
+The app holds several identities and utility keys, gives and checks
+grants between them, and signs for websites through NIP-46 remote
+signing. New keys are made from your own mouse movement or typing,
+mixed with the computer's randomness. The Bitcoin escrow layer is
 implemented and proven against a real node, but isn't treated as
 mainnet-ready until it clears independent review. See the
 [status table](https://solemn.network/#status) for details.
@@ -96,6 +98,10 @@ mainnet-ready until it clears independent review. See the
 ## Building from source
 
 Requires Go 1.26.9 or newer; persona has no cgo.
+
+Since v0.1.6 persona makes keys through
+[seedmix](https://github.com/lnd3/seedmix), which isn't public yet, so
+building from source needs access to it for now.
 
 ```sh
 go test ./...

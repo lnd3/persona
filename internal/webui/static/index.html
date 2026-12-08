@@ -10,17 +10,25 @@
 <script src="app.js" defer></script>
 </head>
 <body>
-<header>
-  <img src="icon.png" alt="" width="28" height="28">
-  <h1>persona</h1>
-  <span id="lockstate" class="pill"></span>
+<header class="top">
+  <img src="icon.png" alt="" width="26" height="26">
+  <strong class="brand">persona</strong>
+  <div id="acting-chip" class="acting" hidden>
+    <span id="acting-avatar" class="avatar" aria-hidden="true"></span>
+    <span>Acting as <strong id="acting-label"></strong> · <span id="acting-role"></span></span>
+    <details id="switch" class="switch">
+      <summary>Switch</summary>
+      <ul id="switch-list" class="menu"></ul>
+    </details>
+  </div>
   <span class="grow"></span>
-  <label id="acting-wrap" class="inline" hidden>Acting as <select id="acting"></select></label>
-  <button id="lock" type="button" hidden>Lock</button>
+  <button id="asking" type="button" class="asking" hidden></button>
+  <span id="lockstate" class="muted small"></span>
+  <button id="lock" type="button" hidden>Lock all</button>
 </header>
 
-<main>
-  <div id="error" class="banner error" hidden></div>
+<div class="banners">
+  <div id="error" class="banner error" role="alert" hidden></div>
 
   <section id="alerts" class="banner alert" hidden>
     <h2>Someone else made revocation claims about your key</h2>
@@ -28,25 +36,27 @@
     <ul id="advice"></ul>
   </section>
 
-  <section id="requests" class="banner" hidden>
-    <h2>Websites are asking</h2>
-    <ul id="request-list"></ul>
-  </section>
-
   <section id="foreign" class="banner alert" hidden>
     <h2>Grants signed by your key that weren't made on this computer</h2>
     <p>If you didn't make these on another computer, someone else may have a copy of the key.
-      Withdraw them from the Grants section, and consider moving to a new key (<code>persona migrate</code>).</p>
+      Withdraw them from that key's grants, and consider moving to a new key (<code>persona migrate</code>).</p>
     <ul id="foreign-list"></ul>
   </section>
 
-  <section id="create" hidden>
-    <h2>Create your key</h2>
+  <section id="requests" class="banner asking-box" tabindex="-1" hidden>
+    <h2>A website is asking</h2>
+    <ul id="request-list" class="requests"></ul>
+  </section>
+</div>
+
+<main id="create" class="solo" hidden>
+  <section class="card">
+    <h1>Create your key</h1>
     <p>Your key is made here, on this device, and stored encrypted under the
       passphrase you choose. Nobody can reset it for you: keep the passphrase
       somewhere safe. To bring an existing key instead, run
       <code>persona init --import</code> in a terminal.</p>
-    <form id="create-form">
+    <form id="create-form" class="fields">
       <label>Passphrase <input type="password" id="create-pass" autocomplete="new-password" minlength="8" required></label>
       <label>Again <input type="password" id="create-pass2" autocomplete="new-password" minlength="8" required></label>
       <button type="submit">Create key</button>
@@ -56,153 +66,227 @@
     <p class="muted">The key is made from your own movement mixed with the computer's randomness, so it
       doesn't depend on either alone.</p>
   </section>
-
-  <section id="identity" hidden>
-    <h2>Acting as <span id="acting-label"></span> <span id="acting-role" class="pill"></span></h2>
-    <dl>
-      <dt>npub</dt><dd><code id="npub" class="wrap"></code> <button id="copy" type="button" class="small">Copy</button></dd>
-      <dt>Generation</dt><dd id="generation">—</dd>
-      <dt>Keystore</dt><dd><code id="keystore" class="wrap"></code></dd>
-    </dl>
-    <form id="unlock-form" hidden>
-      <label>Passphrase <input type="password" id="unlock-pass" autocomplete="current-password" required></label>
-      <button type="submit">Unlock</button>
-    </form>
-    <p id="unlock-note" class="muted" hidden>A passphrase opens every key that uses it.</p>
-    <p id="idle-note" class="muted" hidden></p>
-  </section>
-
-  <section id="keys" hidden>
-    <h2>Your keys</h2>
-    <p class="muted">An <b>identity</b> speaks for a person or an organisation. A <b>utility</b> key holds
-      grants from an identity: for example a build machine's key that may only sign one app's
-      releases, for a few months. Names stay on this computer.</p>
-    <ul id="key-list" class="keys"></ul>
-    <details>
-      <summary>New key</summary>
-      <form id="newkey-form">
-        <label>Name <input id="newkey-label" spellcheck="false" autocomplete="off" required pattern="[a-z0-9][a-z0-9\-]{0,31}" placeholder="builds"></label>
-        <label>Kind <select id="newkey-role"><option value="utility">utility</option><option value="identity">identity</option></select></label>
-        <label>Passphrase <input type="password" id="newkey-pass" autocomplete="new-password" minlength="8" required></label>
-        <label>Again <input type="password" id="newkey-pass2" autocomplete="new-password" minlength="8" required></label>
-        <button type="submit">Create</button>
-      </form>
-      <div id="newkey-mix" class="mixbox" hidden>Move your mouse (or finger) around in here, freely, until the bar is full.</div>
-      <progress id="newkey-bar" max="1" value="0" hidden></progress>
-      <p class="muted">Use the same passphrase as your other keys to unlock them together. To move a utility
-        key to a build machine: <code>persona keys export NAME --out FILE</code>, then
-        <code>persona keys import FILE</code> there.</p>
-    </details>
-  </section>
-
-  <section id="sites" hidden>
-    <h2>Websites</h2>
-    <p class="muted">A website can ask persona to sign as one of your keys (NIP-46 remote signing). Its
-      requests travel encrypted through a relay; persona asks you here, and the site never sees your key.
-      persona has to be running and online, and each request takes a trip through the relay. The relay
-      can't read the requests, but it can see that you and the site are talking.</p>
-    <p class="muted">Revoking a key, naming a successor and grants are never signed for a website.
-      Signed claims (kind 3300) are asked about every time.</p>
-    <ul id="site-list"></ul>
-    <details>
-      <summary>Connect a website</summary>
-      <p class="muted">It signs as the key you're acting as. Either:</p>
-      <form id="site-new-form">
-        <label class="wide">Make an address for a site to connect to: the site's name, for you
-          <input id="site-name" maxlength="80" autocomplete="off" required placeholder="example.org"></label>
-        <button type="submit">Make a bunker address</button>
-      </form>
-      <form id="site-connect-form">
-        <label class="wide">Or paste the nostrconnect:// code the site shows
-          <input id="site-uri" spellcheck="false" autocomplete="off" required placeholder="nostrconnect://…"></label>
-        <button type="submit">Connect</button>
-      </form>
-    </details>
-  </section>
-
-  <section id="grants" hidden>
-    <h2>Grants</h2>
-    <p class="muted">A grant lets another key act for the key you're acting as, for named purposes and a
-      limited time. It counts only once that key accepts, and either side can withdraw it. A grant can
-      never revoke a key, name a successor or touch recovery.</p>
-    <h3>Held: where this key's authority comes from</h3>
-    <ul id="grant-up" class="tree"></ul>
-    <h3>Given: what this key handed on</h3>
-    <ul id="grant-down" class="tree"></ul>
-    <p class="muted">A key can hold grants from several identities; each counts only for the identity that
-      gave it, and is withdrawn on its own. A grantor can withdraw anything below its own grant; such a
-      withdrawal counts on its branch only.</p>
-    <button id="grants-refresh" type="button">Refresh</button>
-    <details>
-      <summary>Give a grant</summary>
-      <form id="grant-form">
-        <label class="wide">To (a key here by name, or an npub) <input id="grant-to" list="grant-to-list" spellcheck="false" autocomplete="off" required></label>
-        <datalist id="grant-to-list"></datalist>
-        <label class="wide">May (one per line: a claim type or capability name, optionally narrowed as NAME:field=value,…)
-          <textarea id="grant-can" rows="3" spellcheck="false" required placeholder="org.cinderapps.hearth.software.release:app=persona"></textarea></label>
-        <label>Days <input type="number" id="grant-days" min="1" max="366" value="90" required></label>
-        <label class="wide">Name, shown to readers <input id="grant-label" maxlength="64" autocomplete="off" placeholder="persona release builds"></label>
-        <button type="submit">Sign and publish</button>
-      </form>
-      <p class="muted">Grants are timestamped in Bitcoin; anything signed under one counts once its timestamps
-        are confirmed, usually a few hours. persona finishes the timestamps while it runs.</p>
-    </details>
-    <ul id="grant-results"></ul>
-  </section>
-
-  <section id="watch" hidden>
-    <h2>Revocation watch</h2>
-    <p id="watch-status" class="muted"></p>
-    <p class="muted">A thief holding an old copy of your key could hand your identity to a key of
-      theirs. That only becomes final if nobody contests it within about two weeks, so
-      persona checks the relays for such claims while it runs, and tells you.</p>
-    <ul id="finding-list"></ul>
-    <button id="check" type="button">Check now</button>
-  </section>
-
-  <section id="publish" hidden>
-    <h2>Publish an event</h2>
-    <p class="muted">Paste an event as JSON. Unsigned events (just <code>kind</code>, <code>content</code>,
-      <code>tags</code>) are signed with your key; already-signed events are checked and sent as they are.</p>
-    <form id="publish-form">
-      <textarea id="event" rows="6" spellcheck="false">{"kind": 1, "content": ""}</textarea>
-      <button type="submit">Sign and publish</button>
-    </form>
-    <ul id="publish-results"></ul>
-  </section>
-
-  <section id="verify">
-    <h2>Verify a download</h2>
-    <p class="muted">Check files you downloaded against the release their creator signed, whether the
-      creator's key is still good, and who else rebuilt them from source. The files are hashed here
-      in the page; only their names and hashes are used, and the files go nowhere.</p>
-    <form id="verify-form">
-      <label class="wide">Creator (npub; to require several creators, separate them with spaces)
-        <input id="verify-creator" spellcheck="false" autocomplete="off" required></label>
-      <label>Different keys needed <input id="verify-need" type="number" min="1" max="16" value="1" required></label>
-      <label>App <input id="verify-app" spellcheck="false" autocomplete="off" required placeholder="persona"></label>
-      <label>Tag <input id="verify-tag" spellcheck="false" autocomplete="off" required placeholder="v0.1.2"></label>
-      <label class="wide">Files <input type="file" id="verify-files" multiple required></label>
-      <button type="submit" id="verify-btn">Verify</button>
-    </form>
-    <p class="muted">Your policy, not the creator's: every creator you name must have signed these files,
-      and at least that many different keys must have. 2 keys guards against one stolen build key.
-      Naming several creators guards against one of them losing their identity key; more keys alone
-      doesn't, because a stolen identity key can grant new keys and sign through them.</p>
-    <div id="verify-result" hidden>
-      <p id="verify-verdict" class="verdict"></p>
-      <ul id="verify-lines"></ul>
-      <ul id="verify-limits" class="muted"></ul>
-    </div>
-  </section>
-
-  <section id="events" hidden>
-    <h2>Recent events</h2>
-    <p class="muted">Your newest events on <span id="relays"></span>. Only events whose signature checks out are shown.</p>
-    <button id="refresh" type="button">Refresh</button>
-    <ol id="event-list"></ol>
-  </section>
 </main>
-<footer class="muted">persona <span id="version"></span> · runs on this computer only</footer>
+
+<div id="layout" class="layout" hidden>
+  <nav class="side" aria-label="Your keys">
+    <div class="side-head">
+      <h2>Your identities</h2>
+      <button id="new-identity" type="button" class="small">New identity</button>
+    </div>
+    <ul id="tree" class="idtree"></ul>
+    <p id="tree-note" class="muted small" hidden></p>
+    <hr>
+    <ul class="tools">
+      <li><a href="#sites">Websites</a> <span id="sites-count" class="muted small"></span></li>
+      <li><a href="#verify">Verify a download</a></li>
+      <li><a href="https://solemn.network/recovery" target="_blank" rel="noopener">Recovery and guardians</a>
+        <span class="muted small">on solemn.network</span></li>
+    </ul>
+  </nav>
+
+  <main class="content">
+    <div id="view-key">
+      <section class="card" id="key-card">
+        <div class="row">
+          <h1 id="key-label"></h1>
+          <span id="key-role" class="chip"></span>
+          <span id="key-lock" class="chip"></span>
+          <span class="grow"></span>
+          <button id="give" type="button">Give a grant</button>
+          <button id="more-btn" type="button" class="quiet" aria-expanded="false" aria-controls="more">More</button>
+        </div>
+        <code id="key-npub" class="npub"></code>
+        <form id="unlock-form" class="fields" hidden>
+          <label>Passphrase <input type="password" id="unlock-pass" autocomplete="current-password" required></label>
+          <button type="submit">Unlock</button>
+          <span id="unlock-note" class="muted small">A passphrase opens every key that uses it.</span>
+        </form>
+        <div class="boxes">
+          <div id="watch-box" class="box"></div>
+          <div id="idle-box" class="box quiet-box"></div>
+        </div>
+      </section>
+
+      <section class="card" id="more" hidden>
+        <h2>About this key</h2>
+        <dl>
+          <dt>npub</dt><dd><code id="npub" class="wrap"></code> <button id="copy" type="button" class="small quiet">Copy</button></dd>
+          <dt>Generation</dt><dd id="generation">—</dd>
+          <dt>Keystore</dt><dd><code id="keystore" class="wrap"></code></dd>
+        </dl>
+        <p id="export-hint" class="muted small" hidden>To move this key to a build machine:
+          <code>persona keys export <span id="export-name"></span> --out FILE</code>, then
+          <code>persona keys import FILE</code> there.</p>
+
+        <h3>Revocation watch</h3>
+        <p id="watch-status" class="muted"></p>
+        <p class="muted small">A thief holding an old copy of your key could hand your identity to a key of
+          theirs. That only becomes final if nobody contests it within about two weeks, so
+          persona checks the relays for such claims while it runs, and tells you.</p>
+        <ul id="finding-list"></ul>
+        <button id="check" type="button" class="small">Check now</button>
+
+        <h3>Publish an event</h3>
+        <p class="muted small">Paste an event as JSON. Unsigned events (just <code>kind</code>, <code>content</code>,
+          <code>tags</code>) are signed with this key; already-signed events are checked and sent as they are.</p>
+        <form id="publish-form">
+          <textarea id="event" rows="5" spellcheck="false">{"kind": 1, "content": ""}</textarea>
+          <button type="submit" id="publish-btn">Sign and publish</button>
+        </form>
+        <ul id="publish-results"></ul>
+
+        <h3>Recent events</h3>
+        <p class="muted small">This key's newest events on <span id="relays"></span>. Only events whose signature checks out are shown.</p>
+        <button id="refresh" type="button" class="small">Refresh</button>
+        <ol id="event-list"></ol>
+      </section>
+
+      <section class="card" id="grants">
+        <div class="row">
+          <h2>Grants given by <span class="who"></span></h2>
+          <span class="grow"></span>
+          <button id="grants-refresh" type="button" class="small quiet">Refresh</button>
+        </div>
+        <p class="muted small">Each row is a key that may act for <span class="who"></span>, for what and how long.
+          A grant counts once its key accepts it and its timestamps are in a Bitcoin block (a few hours).</p>
+        <div class="scroll">
+          <table class="grants">
+            <thead><tr><th>Key</th><th>May</th><th>Window</th><th>State</th><th><span class="sr">Actions</span></th></tr></thead>
+            <tbody id="grant-rows"></tbody>
+          </table>
+        </div>
+        <p id="grant-none" class="muted" hidden>None yet. Make a utility key under it, or give a grant to a key elsewhere.</p>
+        <ul id="grant-results"></ul>
+        <h3>Grants held by <span class="who"></span></h3>
+        <ul id="grant-up" class="gtree"></ul>
+      </section>
+
+      <section class="card" id="key-sites">
+        <div class="row">
+          <h2>Websites signing as <span class="who"></span></h2>
+          <span class="grow"></span>
+          <a href="#sites" class="small">Connect or manage</a>
+        </div>
+        <ul id="key-site-list"></ul>
+      </section>
+    </div>
+
+    <div id="view-sites" hidden>
+      <p><a href="#" class="back">← Back to <span class="who"></span></a></p>
+      <section class="card">
+        <h1>Websites</h1>
+        <p class="muted">A website can ask persona to sign as one of your keys (NIP-46 remote signing). Its
+          requests travel encrypted through a relay; persona asks you here, and the site never sees your key.
+          persona has to be running and online, and each request takes a trip through the relay. The relay
+          can't read the requests, but it can see that you and the site are talking.</p>
+        <p class="muted">Revoking a key, naming a successor and grants are never signed for a website.
+          Signed claims (kind 3300) are asked about every time.</p>
+        <ul id="site-list" class="sites"></ul>
+        <h2>Connect a website as <span class="who"></span></h2>
+        <form id="site-new-form" class="fields">
+          <label class="wide">Make an address for a site to connect to: the site's name, for you
+            <input id="site-name" maxlength="80" autocomplete="off" required placeholder="example.org"></label>
+          <button type="submit">Make a bunker address</button>
+        </form>
+        <form id="site-connect-form" class="fields">
+          <label class="wide">Or paste the nostrconnect:// code the site shows
+            <input id="site-uri" spellcheck="false" autocomplete="off" required placeholder="nostrconnect://…"></label>
+          <button type="submit">Connect</button>
+        </form>
+      </section>
+    </div>
+
+    <div id="view-verify" hidden>
+      <p><a href="#" class="back">← Back to <span class="who"></span></a></p>
+      <section class="card" id="verify">
+        <h1>Verify a download</h1>
+        <p class="muted">Check files you downloaded against the release their creator signed, whether the
+          creator's key is still good, and who else rebuilt them from source. The files are hashed here
+          in the page; only their names and hashes are used, and the files go nowhere.</p>
+        <form id="verify-form" class="fields">
+          <label class="wide">Creator (npub; to require several creators, separate them with spaces)
+            <input id="verify-creator" spellcheck="false" autocomplete="off" required></label>
+          <label>Different keys needed <input id="verify-need" type="number" min="1" max="16" value="1" required></label>
+          <label>App <input id="verify-app" spellcheck="false" autocomplete="off" required placeholder="persona"></label>
+          <label>Tag <input id="verify-tag" spellcheck="false" autocomplete="off" required placeholder="v0.1.6"></label>
+          <label class="wide">Files <input type="file" id="verify-files" multiple required></label>
+          <button type="submit" id="verify-btn">Verify</button>
+        </form>
+        <p class="muted small">Your policy, not the creator's: every creator you name must have signed these files,
+          and at least that many different keys must have. 2 keys guards against one stolen build key.
+          Naming several creators guards against one of them losing their identity key; more keys alone
+          doesn't, because a stolen identity key can grant new keys and sign through them.</p>
+        <div id="verify-result" hidden>
+          <p id="verify-verdict" class="verdict"></p>
+          <ul id="verify-lines"></ul>
+          <ul id="verify-limits" class="muted"></ul>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<dialog id="newkey-dlg" aria-labelledby="newkey-title">
+  <form id="newkey-form" method="dialog">
+    <h1 id="newkey-title"></h1>
+    <p id="newkey-intro" class="muted"></p>
+    <ol class="steps">
+      <li>
+        <div class="fields">
+          <label>Kind <select id="nk-role"><option value="utility">Utility key</option><option value="identity">Identity</option></select></label>
+          <label id="nk-under-wrap">Under <select id="nk-under"></select></label>
+          <label class="grow-field">Name <input id="nk-label" spellcheck="false" autocomplete="off" required
+            pattern="[a-z0-9][a-z0-9\-]{0,31}" title="lowercase letters, digits and dashes" placeholder="persona-builds"></label>
+        </div>
+        <p class="muted small">Names stay on this computer.</p>
+      </li>
+      <li id="nk-caps-step">
+        <strong>What it may do</strong>
+        <div id="nk-caps" class="caps-form"></div>
+      </li>
+      <li>
+        <strong>Passphrase</strong>
+        <label class="check"><input type="radio" name="nk-pp" value="same" checked> <span id="nk-same-text"></span></label>
+        <label class="check"><input type="radio" name="nk-pp" value="own"> Its own: for a key that will live on another machine</label>
+        <div class="fields">
+          <label><span id="nk-pass-label">Passphrase</span> <input type="password" id="nk-pass" autocomplete="new-password" minlength="8" required></label>
+          <label id="nk-pass2-wrap" hidden>Again <input type="password" id="nk-pass2" autocomplete="new-password" minlength="8"></label>
+        </div>
+      </li>
+      <li>
+        <strong>Your randomness</strong>
+        <div id="nk-mix" class="mixbox">Move your mouse (or finger) around in here, freely, until the bar is full.
+          The key comes from your movement mixed with the computer's randomness.</div>
+        <progress id="nk-bar" max="1" value="0"></progress>
+      </li>
+    </ol>
+    <div class="dlg-actions">
+      <button type="button" class="quiet" id="nk-cancel">Cancel</button>
+      <button type="submit" id="nk-submit" value="make"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="grant-dlg" aria-labelledby="grant-title">
+  <form id="grant-form" method="dialog">
+    <h1 id="grant-title">Give a grant</h1>
+    <p class="muted">Lets another key act for <span class="who"></span>, for named purposes and a limited time.
+      It counts only once that key accepts, and either side can withdraw it.</p>
+    <div class="fields">
+      <label class="wide">To (a key here by name, or an npub) <input id="grant-to" list="grant-to-list" spellcheck="false" autocomplete="off" required></label>
+      <datalist id="grant-to-list"></datalist>
+    </div>
+    <div id="grant-caps" class="caps-form"></div>
+    <div class="band"><span class="avatar" aria-hidden="true"></span>
+      <span>Signed by <strong class="who"></strong>, published for good</span></div>
+    <div class="dlg-actions">
+      <button type="button" class="quiet" id="grant-cancel">Cancel</button>
+      <button type="submit" id="grant-submit" value="give"></button>
+    </div>
+  </form>
+</dialog>
+
+<footer class="muted small">persona <span id="version"></span> · runs on this computer only</footer>
 </body>
 </html>

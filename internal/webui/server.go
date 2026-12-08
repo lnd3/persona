@@ -275,6 +275,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleNewKey(w, r)
 	case r.URL.Path == "/api/act-as" && r.Method == http.MethodPost:
 		s.handleActAs(w, r)
+	case r.URL.Path == "/api/tree" && r.Method == http.MethodGet:
+		s.handleTree(w, r)
 	case r.URL.Path == "/api/grants" && r.Method == http.MethodGet:
 		s.handleGrants(w, r)
 	case r.URL.Path == "/api/grant" && r.Method == http.MethodPost:

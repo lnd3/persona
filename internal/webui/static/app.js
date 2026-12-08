@@ -1,5 +1,6 @@
-// persona's local page. Everything from relays is untrusted: it is only
-// ever put into the page with textContent, never as HTML.
+// persona's local page, built around the identity tree. Everything from
+// relays or websites is untrusted: it is only ever put into the page
+// with textContent, never as HTML.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -24,61 +25,150 @@ function showError(msg) {
   e.hidden = !msg;
 }
 
-function li(text, cls) {
-  const el = document.createElement("li");
-  if (cls) el.className = cls;
-  el.textContent = text;
-  return el;
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined && text !== null) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
 }
 
-function fill(list, items) {
-  list.replaceChildren(...items);
+const li = (text, cls) => el("li", text, cls);
+const span = (text, cls) => el("span", text, cls);
+
+function fill(list, items) { list.replaceChildren(...items); }
+
+function button(text, fn, cls) {
+  const b = el("button", text, cls === undefined ? "small" : cls);
+  b.type = "button";
+  b.addEventListener("click", fn);
+  return b;
 }
+
+function on(id, ev, fn) { $(id).addEventListener(ev, fn); }
 
 function ago(iso) {
   const s = Math.round((Date.now() - Date.parse(iso)) / 1000);
   if (s < 90) return "just now";
   if (s < 5400) return Math.round(s / 60) + " min ago";
-  return Math.round(s / 3600) + " h ago";
+  if (s < 172800) return Math.round(s / 3600) + " h ago";
+  return Math.round(s / 86400) + " days ago";
 }
 
-function finding(f) {
-  const el = document.createElement("li");
-  const tag = document.createElement("span");
-  tag.className = "tag " + (f.mine ? "ok" : "bad");
-  tag.textContent = f.mine ? "YOURS" : "ALERT";
-  const kind = f.claim_type.endsWith("key_successor") ? "accepts the identity of" : "revokes";
-  el.append(tag, document.createTextNode(f.attester + " " + kind + " " + f.key + " — " + f.value));
-  return el;
+function daysLeft(iso) { return Math.ceil((Date.parse(iso) - Date.now()) / 86400000); }
+
+const short = (npub) => npub ? npub.slice(0, 12) + "…" + npub.slice(-4) : "";
+const initial = (label) => (label || "?").slice(0, 1).toUpperCase();
+const keyName = (label, npub) => label || short(npub);
+
+// chip shows a grant's state the way the tree and the tables both do.
+// A grant from /api/grants says "accepted"; one from /api/tree says
+// "active", which is accepted and neither withdrawn nor expired.
+function grantChip(g) {
+  if (g.withdrawn) return span("withdrawn", "chip mute");
+  if (g.expired) return span("expired", "chip mute");
+  if (!(g.accepted ?? g.active)) return span("not accepted", "chip warn");
+  if (g.stamping) return span("pending", "chip warn");
+  return span("active", "chip ok");
 }
 
-let state = null;
+// ---- State ----
+
+let state = null;   // /api/state
+let held = null;    // /api/tree: label -> grants that key holds
+let lastActing = null;
+
+function alertsFor(k) {
+  const findings = state && state.report ? state.report.findings : [];
+  const n = findings.filter((f) => !f.mine && f.key === k.npub).length;
+  return n + state.foreign.filter((f) => f.label === k.label).length;
+}
 
 function render(st) {
   state = st;
   $("version").textContent = st.version;
-  $("keystore").textContent = st.keystore;
-  $("relays").textContent = st.relays.join(", ");
   $("create").hidden = st.exists;
-  $("identity").hidden = !st.exists;
-  $("keys").hidden = !st.exists;
-  $("grants").hidden = !st.exists;
-  $("sites").hidden = !st.exists;
-  renderKeys(st);
-  $("watch").hidden = !st.exists;
-  $("publish").hidden = !st.exists;
-  $("events").hidden = !st.exists;
+  $("layout").hidden = !st.exists;
+  $("acting-chip").hidden = !st.exists;
   $("lock").hidden = !st.any_unlocked;
   const open = st.keys.filter((k) => k.unlocked).length;
-  $("lockstate").textContent = !st.exists ? "no key yet" : !open ? "locked"
-    : st.keys.length === 1 ? "unlocked" : open + " of " + st.keys.length + " unlocked";
-  $("unlock-form").hidden = !st.exists || st.unlocked;
-  $("unlock-note").hidden = $("unlock-form").hidden || st.keys.length < 2;
+  $("lockstate").textContent = !st.exists ? "" : !open ? "locked"
+    : st.keys.length === 1 ? "unlocked" : open + " of " + st.keys.length + " keys unlocked";
+
+  // Every place that names the signing key.
+  document.querySelectorAll(".who").forEach((w) => { w.textContent = st.acting; });
+  document.querySelectorAll(".avatar").forEach((a) => { a.textContent = initial(st.acting); });
+  $("acting-label").textContent = st.acting;
+  $("acting-role").textContent = st.role || "";
+  fill($("switch-list"), st.keys.map((k) => {
+    const b = button(k.label + " · " + k.role + (k.unlocked ? "" : " · locked"), () => actAs(k.label), "");
+    if (k.label === st.acting) b.setAttribute("aria-current", "true");
+    const item = li();
+    item.append(b);
+    return item;
+  }));
+
+  renderKeyCard(st);
+  renderWatch(st);
+  renderTree();
+  fill($("grant-to-list"), st.keys.filter((k) => k.label !== st.acting).map((k) => {
+    const o = el("option");
+    o.value = k.label;
+    return o;
+  }));
+  if (lastActing !== null && lastActing !== st.acting) {
+    refreshGrants();
+    refreshEvents();
+    renderSites();
+  }
+  lastActing = st.acting;
+}
+
+function renderKeyCard(st) {
+  $("key-label").textContent = st.acting;
+  $("key-role").textContent = st.role || "";
+  const lock = $("key-lock");
+  lock.textContent = st.unlocked ? "unlocked" : "locked";
+  lock.className = "chip " + (st.unlocked ? "ok" : "mute");
+  $("key-npub").textContent = st.npub ? st.npub + (st.unlocked ? " · key " + st.generation + " since " + st.created.slice(0, 10) : "")
+    : "Unlock it once to show its npub.";
+  $("give").disabled = !st.unlocked;
+  $("give").title = st.unlocked ? "" : "Unlock " + st.acting + " first";
+  $("unlock-form").hidden = st.unlocked;
+  $("unlock-note").hidden = st.keys.length < 2;
+  $("idle-box").textContent = st.unlocked
+    ? "Locks itself after " + st.idle_minutes + " minutes without use."
+    : "Locked: unlock it to sign as " + st.acting + ".";
+
   $("npub").textContent = st.npub || "unlock once to show its npub";
   $("copy").hidden = !st.npub;
   $("generation").textContent = st.unlocked ? st.generation + " (since " + st.created.slice(0, 10) + ")" : "—";
-  $("idle-note").hidden = !st.unlocked;
-  $("idle-note").textContent = "Locks itself after " + st.idle_minutes + " minutes without use.";
+  $("keystore").textContent = st.keystore;
+  $("relays").textContent = st.relays.join(", ");
+  $("export-hint").hidden = st.role !== "utility";
+  $("export-name").textContent = st.acting;
+  $("publish-btn").textContent = "Sign as " + st.acting + " and publish";
+}
+
+function renderWatch(st) {
+  const me = st.keys.find((k) => k.label === st.acting) || {};
+  const box = $("watch-box");
+  const mine = st.report ? st.report.findings.filter((f) => !f.mine && f.key === me.npub) : [];
+  const foreign = st.foreign.filter((f) => f.label === st.acting);
+  box.className = "box" + (mine.length || foreign.length ? " alert" : "");
+  if (mine.length || foreign.length) {
+    box.textContent = "Watch: " + (mine.length ? mine.length + " claim(s) about this key that you didn't make. " : "") +
+      (foreign.length ? foreign.length + " grant(s) signed by it elsewhere. " : "") + "See the warning at the top.";
+  } else if (st.checking) {
+    box.textContent = "Watch: checking…";
+  } else if (st.watch_error) {
+    box.className = "box quiet-box";
+    box.textContent = "Watch: the last check failed (" + st.watch_error + ").";
+  } else if (!st.report) {
+    box.className = "box quiet-box";
+    box.textContent = st.watched.length ? "Watch: not checked yet." : "Watch: unlock once so persona knows which keys to watch.";
+  } else {
+    box.textContent = "Watch: no claims about this key that you didn't make. Checked " + ago(st.report.checked) + ".";
+  }
 
   let status;
   if (st.checking) status = "Checking…";
@@ -99,121 +189,232 @@ function render(st) {
     li(f.label + " granted " + f.grantee + ": " + f.what + " (event " + f.event_id.slice(0, 16) + "…)")));
 }
 
-function button(text, fn, cls) {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "small" + (cls ? " " + cls : "");
-  b.textContent = text;
-  b.addEventListener("click", fn);
-  return b;
-}
-
-function span(text, cls) {
-  const el = document.createElement("span");
-  if (cls) el.className = cls;
-  el.textContent = text;
-  return el;
-}
-
-let lastActing = null;
-
-function renderKeys(st) {
-  const sel = $("acting");
-  $("acting-wrap").hidden = st.keys.length < 2;
-  fill(sel, st.keys.map((k) => {
-    const o = document.createElement("option");
-    o.value = k.label;
-    o.textContent = k.label + (k.unlocked ? "" : " (locked)");
-    o.selected = k.label === st.acting;
-    return o;
-  }));
-  $("acting-label").textContent = st.acting;
-  $("acting-role").textContent = st.role || "";
-  fill($("key-list"), st.keys.map((k) => {
-    const el = document.createElement("li");
-    const row = document.createElement("div");
-    row.className = "row";
-    row.append(span(k.label), span(k.role, "pill"), span(k.unlocked ? "unlocked" : "locked", "muted"));
-    if (k.label !== st.acting) row.append(button("Act as", () => actAs(k.label)));
-    else row.append(span("acting", "tag ok"));
-    const np = document.createElement("div");
-    np.className = "muted";
-    const code = document.createElement("code");
-    code.className = "wrap";
-    code.textContent = k.npub || "unlock once to show its npub";
-    np.append(code);
-    el.append(row, np);
-    return el;
-  }));
-  fill($("grant-to-list"), st.keys.filter((k) => k.label !== st.acting).map((k) => {
-    const o = document.createElement("option");
-    o.value = k.label;
-    return o;
-  }));
-  if (lastActing !== null && lastActing !== st.acting) { refreshEvents(); refreshGrants(); }
-  lastActing = st.acting;
+function finding(f) {
+  const item = li();
+  const tag = span(f.mine ? "yours" : "alert", "chip " + (f.mine ? "ok" : "bad"));
+  const kind = f.claim_type.endsWith("key_successor") ? "accepts the identity of" : "revokes";
+  item.append(tag, document.createTextNode(" " + f.attester + " " + kind + " " + f.key + " — " + f.value));
+  return item;
 }
 
 async function actAs(label) {
+  $("switch").open = false;
   try { render(await api("/api/act-as", { label })); showError(""); } catch (e) { showError(e.message); }
 }
 
-function keyName(label, npub) {
-  return label || npub.slice(0, 16) + "…";
+async function refreshState() {
+  try { render(await api("/api/state")); } catch (e) { showError(e.message); }
 }
 
-// grantItem renders g; blocked names the grantor whose grant (next to
-// g in the tree) doesn't allow granting further, so g's branch doesn't
-// reach it.
-function grantItem(g, blocked, up) {
-  const el = document.createElement("li");
-  const from = keyName(g.from_label, g.from), to = keyName(g.to_label, g.to);
-  const head = document.createElement("div");
-  head.className = "row";
-  const active = g.accepted && !g.withdrawn && !g.expired;
-  head.append(span(from + " → " + to),
-    span(g.state, "tag " + (active ? "ok" : g.withdrawn || g.expired ? "bad" : "")));
-  const meta = document.createElement("div");
-  meta.className = "muted";
-  meta.textContent = (g.label ? "“" + g.label + "” · " : "") + "until " + g.not_after.slice(0, 10) + " · " + g.id.slice(0, 16) + "…";
-  const caps = document.createElement("ul");
-  caps.className = "caps";
-  fill(caps, g.capabilities.map((c, i) => g.partly[i] ? li("withdrawn: " + c, "muted") : li("may: " + c)));
-  const acts = document.createElement("div");
-  acts.className = "row";
-  if (g.can_accept) {
-    acts.append(button("Accept", () => grantAction("/api/grant/accept", { id: g.id },
-      "Accept this grant? This key then acts for " + from + " within it.")));
+// ---- The identity tree ----
+
+async function refreshTree() {
+  if (!state || !state.exists) return;
+  try {
+    const d = await api("/api/tree");
+    held = d.held;
+    $("tree-note").hidden = !d.failed.length;
+    $("tree-note").textContent = d.failed.length ? "Couldn't reach the relays for " + d.failed.join(", ") + "." : "";
+  } catch (e) {
+    $("tree-note").hidden = false;
+    $("tree-note").textContent = "Couldn't reach the relays: " + e.message;
   }
-  if (g.can_withdraw) {
-    const mine = g.to === state.npub;
-    acts.append(button(mine ? "Give up" : "Withdraw", () => grantAction("/api/grant/withdraw", { id: g.id },
-      mine ? "Give up this grant? This key won't act for " + from + " under it any more."
-        : "Withdraw " + from + "'s grant to " + to + "? Anything signed under it after the withdrawal stops counting" +
-          (g.depth > 1 ? " on this branch." : "."))));
-    const live = g.capabilities.filter((_, i) => !g.partly[i]);
-    if (live.length > 1) {
-      g.capabilities.forEach((c, i) => g.partly[i] || acts.append(button("Withdraw “" + c + "”", () =>
-        grantAction("/api/grant/withdraw", { id: g.id, can: [capText(g.caps[i])] }, "Withdraw only “" + c + "”?"))));
+  renderTree();
+}
+
+// A key goes under each key here that gave it a grant it hasn't lost;
+// identities always stand at the top; anything else that holds nothing
+// from here stands at the top too.
+function renderTree() {
+  if (!state || !state.exists) return;
+  const keys = state.keys;
+  const byLabel = Object.fromEntries(keys.map((k) => [k.label, k]));
+  const children = {};
+  const placed = new Set();
+  if (held) {
+    for (const k of keys) {
+      if (k.role === "identity") continue;
+      for (const g of held[k.label] || []) {
+        if (g.from_label && byLabel[g.from_label] && !g.withdrawn && g.from_label !== k.label) {
+          (children[g.from_label] = children[g.from_label] || []).push({ key: k, grant: g });
+          placed.add(k.label);
+        }
+      }
     }
   }
-  el.append(head, meta, caps);
-  if (blocked) {
-    el.append(span(up
-      ? "This grant doesn't let " + to + " grant further, so the grant below doesn't count for " + from + "."
-      : "Doesn't count for " + blocked + ": its grant above doesn't allow granting further.", "bad"));
+  const top = keys.filter((k) => k.role === "identity" || !placed.has(k.label));
+  fill($("tree"), top.map((k) => {
+    const item = li();
+    if (k.label === state.acting) item.className = "current";
+    item.append(nodeRow(k, null));
+    const sub = subtree(k, children, new Set([k.label]), 1);
+    if (k.role === "identity") {
+      const add = li();
+      add.append(button("Utility key under " + k.label, () => openNewKey("utility", k.label), "add-under"));
+      sub.append(add);
+    }
+    if (sub.children.length) item.append(sub);
+    return item;
+  }));
+  if (!held) {
+    $("tree-note").hidden = false;
+    $("tree-note").textContent = "Checking the relays for which key acts for which…";
   }
-  el.append(acts);
+}
+
+function subtree(k, children, seen, depth) {
+  const ul = el("ul");
+  for (const c of children[k.label] || []) {
+    if (seen.has(c.key.label) || depth > 4) continue;
+    const item = li();
+    item.append(nodeRow(c.key, c.grant));
+    const next = subtree(c.key, children, new Set([...seen, c.key.label]), depth + 1);
+    if (next.children.length) item.append(next);
+    ul.append(item);
+  }
+  // Grants this key holds from keys elsewhere.
+  for (const g of (held && held[k.label]) || []) {
+    if (g.from_label) continue;
+    const item = li();
+    const row = el("div", null, "node held");
+    row.append(span("holds from " + short(g.from) + ": " + (g.label || g.capabilities.join(", ") || "nothing left")), grantChip(g));
+    item.append(row);
+    ul.append(item);
+  }
+  return ul;
+}
+
+function nodeRow(k, g) {
+  const row = el("div", null, "node");
+  const name = button(k.label, () => actAs(k.label), "name");
+  if (k.label === state.acting) name.setAttribute("aria-current", "true");
+  name.title = "Act as " + k.label;
+  row.append(name);
+  let meta = k.role + " · " + (k.unlocked ? "unlocked" : "locked");
+  if (g) {
+    meta = k.role + " · " + (g.label || g.capabilities.join(", "));
+    const left = daysLeft(g.not_after);
+    if (!g.expired && left >= 0) meta += ", " + left + " days";
+  }
+  row.append(span(meta, "meta"));
+  if (g) row.append(grantChip(g));
+  const n = alertsFor(k);
+  if (n) row.append(span(n + " alert" + (n > 1 ? "s" : ""), "chip bad"));
+  return row;
+}
+
+// ---- Grants of the acting key ----
+
+let grantData = { up: [], down: [] };
+
+async function refreshGrants() {
+  if (!state || !state.exists) return;
+  const btn = $("grants-refresh");
+  btn.disabled = true;
+  try {
+    grantData = await api("/api/grants");
+    renderGrants();
+  } catch (e) {
+    fill($("grant-rows"), []);
+    $("grant-none").hidden = false;
+    $("grant-none").textContent = "Couldn't fetch: " + e.message;
+    fill($("grant-up"), []);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderGrants() {
+  const rows = [];
+  const walk = (gs, parent) => gs.forEach((g) => {
+    rows.push(grantRow(g, parent));
+    walk(g.next || [], g);
+  });
+  walk(grantData.down, null);
+  fill($("grant-rows"), rows);
+  $("grant-none").hidden = rows.length > 0;
+  document.querySelector("#grants .scroll").hidden = rows.length === 0;
+  $("grant-none").textContent = "None yet. Make a utility key under it, or give a grant to a key elsewhere.";
+  fill($("grant-up"), grantData.up.length ? grantData.up.map((g) => heldItem(g)) : [li("None. It speaks only for itself.", "muted")]);
+}
+
+function grantRow(g, parent) {
+  const tr = el("tr");
+  const from = keyName(g.from_label, g.from), to = keyName(g.to_label, g.to);
+  const key = el("td");
+  key.style.paddingLeft = (8 + 18 * (g.depth - 1)) + "px";
+  key.append(el("strong", to), span(parent ? "given by " + from : (g.to_label ? "on this computer" : short(g.to)), "sub"));
+  const may = el("td");
+  g.capabilities.forEach((c, i) => {
+    const line = el("div");
+    if (g.partly[i]) line.append(el("s", c), span(" withdrawn", "sub"));
+    else line.textContent = c;
+    may.append(line);
+  });
+  if (g.label) may.append(span("“" + g.label + "”", "sub"));
+  if (parent && !parent.onward) may.append(span("Doesn't count for " + keyName(parent.from_label, parent.from) +
+    ": the grant above doesn't allow granting further.", "sub bad"));
+  const win = el("td", null, "window");
+  const start = Date.parse(g.not_before), end = Date.parse(g.not_after);
+  const used = Math.max(0, Math.min(1, (Date.now() - start) / (end - start)));
+  const bar = el("div", null, "bar");
+  const fillBar = el("span");
+  fillBar.style.width = Math.round(used * 100) + "%";
+  bar.append(fillBar);
+  const left = daysLeft(g.not_after);
+  win.append(bar, span("until " + g.not_after.slice(0, 10) + (left >= 0 ? " · " + left + " days left" : ""), "sub"));
+  const st = el("td");
+  st.append(grantChip(g));
+  if (g.stamping && !g.withdrawn && !g.expired) st.append(span("timestamp confirms in a few hours", "sub"));
+  const acts = el("td", null, "actions");
+  if (g.can_withdraw) {
+    acts.append(button("Withdraw", () => grantAction("/api/grant/withdraw", { id: g.id },
+      "Withdraw " + from + "'s grant to " + to + ", signed as " + state.acting + "?\n\nAnything signed under it after " +
+      "the withdrawal stops counting" + (g.depth > 1 ? " on this branch." : "."), "danger small")));
+    const live = g.capabilities.filter((_, i) => !g.partly[i]);
+    if (live.length > 1) {
+      const one = el("details", null, "one");
+      one.append(el("summary", "Withdraw one"));
+      g.capabilities.forEach((c, i) => g.partly[i] || one.append(button(c, () =>
+        grantAction("/api/grant/withdraw", { id: g.id, can: [capText(g.caps[i])] },
+          "Withdraw only “" + c + "”, signed as " + state.acting + "?"), "quiet small")));
+      acts.append(one);
+    }
+  }
+  tr.append(key, may, win, st, acts);
+  return tr;
+}
+
+// heldItem shows a grant the acting key holds, and the chain above it.
+function heldItem(g) {
+  const item = li();
+  const from = keyName(g.from_label, g.from), to = keyName(g.to_label, g.to);
+  const head = el("div", null, "row");
+  head.append(el("strong", from + " → " + to), grantChip(g));
+  const meta = el("div", (g.label ? "“" + g.label + "” · " : "") + "until " + g.not_after.slice(0, 10), "muted small");
+  const caps = el("ul", null, "caps");
+  fill(caps, g.capabilities.map((c, i) => g.partly[i] ? li("withdrawn: " + c, "muted") : li("may: " + c)));
+  const acts = el("div", null, "row");
+  if (g.can_accept) {
+    acts.append(button("Accept as " + state.acting, () => grantAction("/api/grant/accept", { id: g.id },
+      "Accept this grant, signed as " + state.acting + "? It then acts for " + from + " within it.")));
+  }
+  if (g.can_withdraw && g.to === state.npub) {
+    acts.append(button("Give up", () => grantAction("/api/grant/withdraw", { id: g.id },
+      "Give up this grant, signed as " + state.acting + "? It won't act for " + from + " under it any more."), "danger small"));
+  }
+  item.append(head, meta, caps, acts);
   if (g.next && g.next.length) {
-    const sub = document.createElement("ul");
-    sub.className = "tree";
-    // Below a grant (given): its sub-grants need it to allow granting on.
-    // Above (held): each higher grant must allow granting on to reach.
-    fill(sub, g.next.map((n) => up ? grantItem(n, !n.onward && keyName(n.from_label, n.from), true)
-      : grantItem(n, !g.onward && keyName(g.from_label, g.from), false)));
-    el.append(sub);
+    const sub = el("ul");
+    fill(sub, g.next.map((n) => {
+      const x = heldItem(n);
+      if (!n.onward) x.append(span("This grant doesn't let " + keyName(n.to_label, n.to) +
+        " grant further, so the grant below doesn't count for " + keyName(n.from_label, n.from) + ".", "bad small"));
+      return x;
+    }));
+    item.append(sub);
   }
-  return el;
+  return item;
 }
 
 // capText turns a capability back into NAME:field=value,... form.
@@ -237,51 +438,319 @@ async function grantAction(path, body, question) {
     const r = await api(path, body);
     showError("");
     fill(list, ["grant", "accept", "withdraw"].filter((k) => r[k]).map((k) => published(k, r[k])));
-    setTimeout(refreshGrants, 1500);
+    setTimeout(() => { refreshGrants(); refreshTree(); }, 1500);
   } catch (e) {
     fill(list, []);
     showError(e.message);
   }
 }
 
-async function refreshGrants() {
-  if (!state || !state.exists) return;
-  const btn = $("grants-refresh");
-  btn.disabled = true;
+// ---- What a key may do: the form both dialogs share ----
+
+const RELEASE = "org.cinderapps.hearth.software.release";
+const GRANT_ON = "network.solemn.core.grant";
+
+function capsForm(box, prefix) {
+  const id = (s) => prefix + "-" + s;
+  box.replaceChildren();
+  const rel = el("label", null, "check");
+  const relBox = el("input"); relBox.type = "checkbox"; relBox.id = id("rel"); relBox.checked = true;
+  const app = el("input"); app.type = "text"; app.id = id("app"); app.placeholder = "persona"; app.spellcheck = false;
+  app.setAttribute("aria-label", "App");
+  rel.append(relBox, document.createTextNode(" Sign releases of app "), app);
+  const onward = el("label", null, "check");
+  const onBox = el("input"); onBox.type = "checkbox"; onBox.id = id("on");
+  onward.append(onBox, document.createTextNode(" Grant that on to another key (a CI runner, say)"));
+  const other = el("label", null, "check");
+  const otherBox = el("input"); otherBox.type = "checkbox"; otherBox.id = id("other");
+  other.append(otherBox, document.createTextNode(" Something else (a claim type or permission name)"));
+  const text = el("textarea"); text.rows = 2; text.spellcheck = false; text.hidden = true; text.id = id("text");
+  text.placeholder = "one per line, optionally narrowed as NAME:field=value,…";
+  text.setAttribute("aria-label", "Other permissions");
+  otherBox.addEventListener("change", () => { text.hidden = !otherBox.checked; });
+  relBox.addEventListener("change", () => { app.disabled = !relBox.checked; });
+  const more = el("div", null, "fields");
+  const forL = el("label", "For ");
+  const days = el("select"); days.id = id("days");
+  [["30", "30 days"], ["90", "90 days"], ["366", "1 year (the most)"]].forEach(([v, t]) => {
+    const o = el("option", t); o.value = v; days.append(o);
+  });
+  days.value = "90";
+  forL.append(days);
+  const nameL = el("label", "Name readers see ", "grow-field");
+  const name = el("input"); name.maxLength = 64; name.autocomplete = "off"; name.placeholder = "persona release builds";
+  nameL.append(name);
+  more.append(forL, nameL);
+  box.append(rel, onward, other, text, more,
+    el("p", "Never possible: revoking a key, naming a successor, recovery.", "muted small"));
+  return {
+    get() {
+      const can = [];
+      if (relBox.checked) {
+        const a = app.value.trim();
+        if (!a) throw new Error("Name the app it may sign releases of.");
+        can.push(RELEASE + ":app=" + a);
+      }
+      if (onBox.checked) can.push(GRANT_ON);
+      if (otherBox.checked) can.push(...text.value.split("\n").map((x) => x.trim()).filter(Boolean));
+      if (!can.length) throw new Error("Say what the key may do: at least one permission.");
+      return { can, days: Number(days.value), label: name.value.trim() };
+    },
+    reset() { app.value = ""; name.value = ""; text.value = ""; },
+  };
+}
+
+// ---- Making a key ----
+
+const nkCaps = capsForm($("nk-caps"), "nk");
+let nkAbort = null, nkReady = false;
+
+function identities() { return state.keys.filter((k) => k.role === "identity"); }
+
+function openNewKey(role, under) {
+  $("nk-role").value = role;
+  fill($("nk-under"), identities().map((k) => {
+    const o = el("option", k.label + (k.unlocked ? "" : " (locked)"));
+    o.value = k.label;
+    return o;
+  }));
+  $("nk-under").value = under || (identities().some((k) => k.label === state.acting) ? state.acting : "main");
+  $("nk-label").value = "";
+  $("nk-pass").value = $("nk-pass2").value = "";
+  nkCaps.reset();
+  document.querySelector("input[name=nk-pp][value=same]").checked = true;
+  updateNewKey();
+  $("newkey-dlg").showModal();
+  $("nk-label").focus();
+  startMix();
+}
+
+function nkParent() { return $("nk-role").value === "utility" ? $("nk-under").value : ""; }
+
+function updateNewKey() {
+  const utility = $("nk-role").value === "utility";
+  const parent = nkParent();
+  const sameAs = parent || "main";
+  $("newkey-title").textContent = utility ? "New utility key under " + parent : "New identity";
+  $("newkey-intro").textContent = utility
+    ? "A key that may act for " + parent + " for named purposes and a limited time. Making it gives the grant too."
+    : "An identity speaks for a person or an organisation: a company, a project, a pseudonym. It can give grants of its own.";
+  $("nk-under-wrap").hidden = !utility;
+  $("nk-caps-step").hidden = !utility;
+  $("nk-same-text").textContent = "The same as " + sameAs + " (one passphrase unlocks both)";
+  const own = document.querySelector("input[name=nk-pp]:checked").value === "own";
+  $("nk-pass-label").textContent = own ? "Passphrase" : sameAs + "'s passphrase";
+  $("nk-pass").autocomplete = own ? "new-password" : "current-password";
+  $("nk-pass2-wrap").hidden = !own;
+  $("nk-pass2").required = own;
+  const submit = $("nk-submit");
+  submit.disabled = !nkReady;
+  submit.textContent = !nkReady ? "Move in the box first" : utility ? "Make key and sign the grant as " + parent : "Make identity";
+}
+
+// startMix collects movement in the dialog's box from the moment it
+// opens; making the key uses it up.
+async function startMix() {
+  if (nkAbort) nkAbort.abort();
+  const ctl = new AbortController();
+  nkAbort = ctl;
+  nkReady = false;
+  const box = $("nk-mix"), bar = $("nk-bar");
+  box.classList.remove("done");
+  bar.value = 0;
+  box.firstChild.textContent = "Move your mouse (or finger) around in here, freely, until the bar is full. ";
+  updateNewKey();
   try {
-    const data = await api("/api/grants");
-    fill($("grant-up"), data.up.length ? data.up.map((g) => grantItem(g, false, true)) : [li("None.", "muted")]);
-    fill($("grant-down"), data.down.length ? data.down.map((g) => grantItem(g, false, false)) : [li("None.", "muted")]);
+    const { token } = await api("/api/mix/start", {});
+    let last = null;
+    const send = async (batch) => {
+      const res = await fetch("/api/mix", { method: "POST", body: JSON.stringify(batch),
+        headers: { "Content-Type": "application/json", "X-Persona": "1", "X-Seedmix-Token": token } });
+      if (res.ok) last = await res.json();
+      return res;
+    };
+    for (;;) {
+      await window.seedmix.collect(box, { send, signal: ctl.signal,
+        onProgress: (p) => { bar.value = Math.max(bar.value, p * 0.95); } });
+      if (last && last.ready) break;
+      box.firstChild.textContent = ((last && last.why) || "Almost: keep moving a little longer.") + " ";
+    }
+    if (ctl !== nkAbort) return;
+    bar.value = 1;
+    nkReady = true;
+    box.classList.add("done");
+    box.firstChild.textContent = "Enough movement. ";
+    updateNewKey();
   } catch (e) {
-    fill($("grant-up"), [li("Couldn't fetch: " + e.message, "bad")]);
-    fill($("grant-down"), []);
-  } finally {
-    btn.disabled = false;
+    if (!ctl.signal.aborted) showError(e.message);
   }
 }
 
-async function refreshState() {
-  try { render(await api("/api/state")); } catch (e) { showError(e.message); }
+function closeNewKey() {
+  if (nkAbort) { nkAbort.abort(); nkAbort = null; }
+  $("newkey-dlg").close();
 }
 
+on("nk-role", "change", updateNewKey);
+on("nk-under", "change", updateNewKey);
+document.querySelectorAll("input[name=nk-pp]").forEach((r) => r.addEventListener("change", updateNewKey));
+on("nk-cancel", "click", closeNewKey);
+on("newkey-dlg", "cancel", (ev) => { ev.preventDefault(); closeNewKey(); });
+on("new-identity", "click", () => openNewKey("identity"));
+
+on("newkey-form", "submit", async (ev) => {
+  ev.preventDefault();
+  const own = document.querySelector("input[name=nk-pp]:checked").value === "own";
+  const pass = $("nk-pass").value;
+  if (own && pass !== $("nk-pass2").value) { showDlgError("The two passphrases differ."); return; }
+  const role = $("nk-role").value, under = nkParent();
+  const body = { label: $("nk-label").value.trim(), role, passphrase: pass };
+  if (!own) body.same_as = under || "main";
+  try {
+    if (under) { body.under = under; body.grant = nkCaps.get(); }
+  } catch (e) { showDlgError(e.message); return; }
+  const submit = $("nk-submit");
+  submit.disabled = true;
+  submit.textContent = under ? "Making the key and signing its grant…" : "Making the identity…";
+  try {
+    const st = await api("/api/keys/new", body);
+    nkAbort = null;
+    $("newkey-dlg").close();
+    $("nk-pass").value = $("nk-pass2").value = "";
+    showError("");
+    render(st);
+    held = null;
+    refreshTree();
+    refreshGrants();
+  } catch (e) {
+    showDlgError(e.message);
+    // A refused request keeps the movement; a made key used it up.
+    await refreshState();
+    if (state.keys.some((k) => k.label === body.label)) { closeNewKey(); showError(e.message); refreshTree(); refreshGrants(); return; }
+    updateNewKey();
+  }
+});
+
+function showDlgError(msg) {
+  let p = document.querySelector("#newkey-form .dlg-error");
+  if (!p) {
+    p = el("p", null, "bad dlg-error");
+    p.setAttribute("role", "alert");
+    $("newkey-form").querySelector(".dlg-actions").before(p);
+  }
+  p.textContent = msg;
+}
+
+$("newkey-dlg").addEventListener("close", () => {
+  const p = document.querySelector("#newkey-form .dlg-error");
+  if (p) p.remove();
+});
+
+// ---- Giving a grant ----
+
+const grantCaps = capsForm($("grant-caps"), "gc");
+
+on("give", "click", () => {
+  $("grant-to").value = "";
+  grantCaps.reset();
+  $("grant-submit").textContent = "Sign as " + state.acting;
+  $("grant-dlg").showModal();
+  $("grant-to").focus();
+});
+on("grant-cancel", "click", () => $("grant-dlg").close());
+
+on("grant-form", "submit", async (ev) => {
+  ev.preventDefault();
+  let v;
+  try { v = grantCaps.get(); } catch (e) { window.alert(e.message); return; }
+  const submit = $("grant-submit");
+  submit.disabled = true;
+  const list = $("grant-results");
+  try {
+    const r = await api("/api/grant", { to: $("grant-to").value.trim(), can: v.can, days: v.days, label: v.label });
+    $("grant-dlg").close();
+    showError("");
+    fill(list, ["grant", "accept"].filter((k) => r[k]).map((k) => published(k, r[k])));
+    setTimeout(() => { refreshGrants(); refreshTree(); }, 1500);
+  } catch (e) {
+    window.alert(e.message);
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+// ---- Views ----
+
+function showView() {
+  const v = location.hash.slice(1);
+  $("view-key").hidden = v === "sites" || v === "verify";
+  $("view-sites").hidden = v !== "sites";
+  $("view-verify").hidden = v !== "verify";
+}
+window.addEventListener("hashchange", () => { showView(); window.scrollTo(0, 0); });
+document.querySelectorAll("a.back").forEach((a) => a.addEventListener("click", (ev) => {
+  ev.preventDefault();
+  history.pushState(null, "", location.pathname);
+  showView();
+}));
+
+// ---- Unlock, lock, watch, publish, events ----
+
+on("unlock-form", "submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    render(await api("/api/unlock", { passphrase: $("unlock-pass").value }));
+    showError("");
+    refreshEvents();
+    refreshGrants();
+    refreshTree();
+  } catch (e) { showError(e.message); }
+  $("unlock-pass").value = "";
+});
+
+on("lock", "click", async () => {
+  try { await api("/api/lock", {}); } catch (e) { showError(e.message); }
+  refreshState();
+});
+
+on("more-btn", "click", () => {
+  const open = $("more").hidden;
+  $("more").hidden = !open;
+  $("more-btn").setAttribute("aria-expanded", String(open));
+  if (open) refreshEvents();
+});
+
+on("copy", "click", () => { navigator.clipboard.writeText($("npub").textContent); });
+
+on("check", "click", async () => {
+  $("check").disabled = true;
+  $("watch-status").textContent = "Checking…";
+  try { render(await api("/api/check", {})); } catch (e) { showError(e.message); }
+  $("check").disabled = false;
+});
+
+on("refresh", "click", refreshEvents);
+on("grants-refresh", "click", () => { refreshGrants(); refreshTree(); });
+
+on("asking", "click", () => {
+  const box = $("requests");
+  box.scrollIntoView({ block: "start", behavior: "smooth" });
+  box.focus({ preventScroll: true });
+});
+
 async function refreshEvents() {
-  if (!state || !state.exists) return;
+  if (!state || !state.exists || $("more").hidden) return;
   const btn = $("refresh");
   btn.disabled = true;
   try {
     const data = await api("/api/events");
-    fill($("event-list"), data.events.map((e) => {
-      const el = document.createElement("li");
-      const head = document.createElement("div");
-      head.className = "muted";
-      head.textContent = "kind " + e.kind + " · " + new Date(e.created_at * 1000).toLocaleString() + " · " + e.id.slice(0, 16) + "…";
-      const body = document.createElement("div");
-      body.className = "content";
-      body.textContent = e.content || JSON.stringify(e.tags);
-      el.append(head, body);
-      return el;
-    }));
-    if (!data.events.length) fill($("event-list"), [li("No events found yet.", "muted")]);
+    fill($("event-list"), data.events.length ? data.events.map((e) => {
+      const item = li();
+      const head = el("div", "kind " + e.kind + " · " + new Date(e.created_at * 1000).toLocaleString() + " · " + e.id.slice(0, 16) + "…", "muted small");
+      const body = el("div", e.content || JSON.stringify(e.tags), "content-text");
+      item.append(head, body);
+      return item;
+    }) : [li("No events found yet.", "muted")]);
   } catch (e) {
     fill($("event-list"), [li("Couldn't fetch: " + e.message, "bad")]);
   } finally {
@@ -289,11 +758,27 @@ async function refreshEvents() {
   }
 }
 
-function on(id, ev, fn) { $(id).addEventListener(ev, fn); }
+on("publish-form", "submit", async (ev) => {
+  ev.preventDefault();
+  let evt;
+  try { evt = JSON.parse($("event").value); } catch (e) { showError("That isn't valid JSON: " + e.message); return; }
+  const list = $("publish-results");
+  fill(list, [li("Publishing…", "muted")]);
+  try {
+    const data = await api("/api/publish", { event: evt });
+    showError("");
+    fill(list, [li("Event " + data.event.id)].concat(data.results.map((r) =>
+      li((r.ok ? "ok  " : "failed  ") + r.relay + (r.error ? ": " + r.error : ""), r.ok ? "ok" : "bad"))));
+    setTimeout(refreshEvents, 1500);
+  } catch (e) {
+    fill(list, []);
+    showError(e.message);
+  }
+});
 
-// movement collects the user's mouse or touch movement in the box (the
-// seedmix collector) for the next new key; the backend decides when
-// there's enough.
+// ---- The first key ----
+
+// movement collects movement in box before the first key is made.
 async function movement(boxId, barId) {
   const box = $(boxId), bar = $(barId);
   const intro = box.textContent;
@@ -330,86 +815,12 @@ on("create-form", "submit", async (ev) => {
     render(await api("/api/create", { passphrase: a }));
     showError("");
     $("create-pass").value = $("create-pass2").value = "";
-  } catch (e) { showError(e.message); }
-});
-
-on("unlock-form", "submit", async (ev) => {
-  ev.preventDefault();
-  try {
-    render(await api("/api/unlock", { passphrase: $("unlock-pass").value }));
-    showError("");
-    refreshEvents();
+    refreshTree();
     refreshGrants();
   } catch (e) { showError(e.message); }
-  $("unlock-pass").value = "";
 });
 
-on("lock", "click", async () => {
-  try { await api("/api/lock", {}); } catch (e) { showError(e.message); }
-  refreshState();
-});
-
-on("copy", "click", () => { navigator.clipboard.writeText($("npub").textContent); });
-
-on("check", "click", async () => {
-  $("check").disabled = true;
-  $("watch-status").textContent = "Checking…";
-  try { render(await api("/api/check", {})); } catch (e) { showError(e.message); }
-  $("check").disabled = false;
-});
-
-on("refresh", "click", refreshEvents);
-on("grants-refresh", "click", refreshGrants);
-on("acting", "change", () => actAs($("acting").value));
-
-on("newkey-form", "submit", async (ev) => {
-  ev.preventDefault();
-  const a = $("newkey-pass").value, b = $("newkey-pass2").value;
-  if (a !== b) { showError("The two passphrases differ."); return; }
-  try {
-    await movement("newkey-mix", "newkey-bar");
-    render(await api("/api/keys/new", { label: $("newkey-label").value.trim(), role: $("newkey-role").value, passphrase: a }));
-    showError("");
-    $("newkey-pass").value = $("newkey-pass2").value = $("newkey-label").value = "";
-  } catch (e) { showError(e.message); }
-});
-
-on("grant-form", "submit", async (ev) => {
-  ev.preventDefault();
-  const can = $("grant-can").value.split("\n").map((x) => x.trim()).filter(Boolean);
-  const to = $("grant-to").value.trim();
-  const days = parseInt($("grant-days").value, 10);
-  if (!window.confirm("Let " + to + " act for " + state.acting + " for " + days + " days:\n\n" + can.join("\n"))) return;
-  const list = $("grant-results");
-  fill(list, [li("Signing and publishing…", "muted")]);
-  try {
-    const r = await api("/api/grant", { to, can, days, label: $("grant-label").value.trim() });
-    showError("");
-    fill(list, ["grant", "accept", "withdraw"].filter((k) => r[k]).map((k) => published(k, r[k])));
-    setTimeout(refreshGrants, 1500);
-  } catch (e) {
-    fill(list, []);
-    showError(e.message);
-  }
-});
-
-on("publish-form", "submit", async (ev) => {
-  ev.preventDefault();
-  let evt;
-  try { evt = JSON.parse($("event").value); } catch (e) { showError("That isn't valid JSON: " + e.message); return; }
-  const list = $("publish-results");
-  fill(list, [li("Publishing…", "muted")]);
-  try {
-    const data = await api("/api/publish", { event: evt });
-    showError("");
-    fill(list, [li("Event " + data.event.id)].concat(data.results.map((r) =>
-      li((r.ok ? "ok  " : "failed  ") + r.relay + (r.error ? ": " + r.error : ""), r.ok ? "ok" : "bad"))));
-    setTimeout(refreshEvents, 1500);
-  } catch (e) {
-    fill(list, []);
-    showError(e.message);
-  }
-});
+// ---- Verify a download ----
 
 async function sha256Hex(file) {
   const buf = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
@@ -495,43 +906,40 @@ on("verify-form", "submit", async (ev) => {
   }
 });
 
-// Websites (A022). Everything a site sends is shown with textContent.
+// ---- Websites (A022). Everything a site sends is shown with textContent. ----
 
-function el(tag, text, cls) {
-  const e = document.createElement(tag);
-  if (text !== undefined) e.textContent = text;
-  if (cls) e.className = cls;
-  return e;
-}
-
-function button(text, fn, cls) {
-  const b = el("button", text, cls);
-  b.type = "button";
-  b.addEventListener("click", fn);
-  return b;
-}
+let sites = { sites: [], requests: [] };
 
 function permText(p) {
   return p.startsWith("kind:") ? "always sign kind " + p.slice(5) : "always " + p + " encryption";
 }
 
+// signsAs is the band every signing request shows: which key signs.
+function signsAs(label, role, npub, verb) {
+  const band = el("div", null, "band");
+  band.append(span(initial(label), "avatar"));
+  const t = span(verb + " ");
+  t.append(el("strong", label), document.createTextNode((role ? " · " + role : "") + (npub ? " · " + short(npub) : "")));
+  band.append(t);
+  return band;
+}
+
 function siteItem(c) {
-  const item = el("li");
+  const item = li();
   item.append(el("strong", c.name));
-  if (c.site_named) item.append(el("span", " (the name the site gave itself" + (c.url ? ", " + c.url : "") + ")", "muted"));
-  item.append(document.createTextNode(" signs as " + c.identity + " (" + c.npub.slice(0, 16) + "…)"));
+  if (c.site_named) item.append(span(" (the name the site gave itself" + (c.url ? ", " + c.url : "") + ")", "muted"));
+  item.append(document.createTextNode(" signs as "), el("strong", c.identity));
   if (c.connected) {
-    item.append(el("span", c.last_used ? " · last request " + ago(c.last_used) : " · connected", "muted"));
+    item.append(span(c.last_used ? " · last request " + ago(c.last_used) : " · connected", "muted"));
   } else {
-    const p = el("p", "Waiting for the site. Give it this address (it works for one site, once):", "muted");
-    const code = el("code", c.bunker, "wide");
-    item.append(p, code, button("Copy", () => navigator.clipboard.writeText(c.bunker)));
+    item.append(el("p", "Waiting for the site. Give it this address (it works for one site, once):", "muted"),
+      el("code", c.bunker, "wide"), button("Copy", () => navigator.clipboard.writeText(c.bunker), "small quiet"));
   }
   if (c.always.length) {
     const ul = el("ul");
     c.always.forEach((perm) => {
-      const row = el("li", permText(perm) + " ");
-      row.append(button("Ask again", () => siteAction("/api/sites/remove", { id: c.id, perm })));
+      const row = li(permText(perm) + " ");
+      row.append(button("Ask again", () => siteAction("/api/sites/remove", { id: c.id, perm }), "small quiet"));
       ul.append(row);
     });
     item.append(ul);
@@ -540,40 +948,61 @@ function siteItem(c) {
     if (window.confirm("Disconnect " + c.name + "? Its requests won't be answered any more.")) {
       siteAction("/api/sites/remove", { id: c.id });
     }
-  }));
+  }, "small danger"));
   return item;
 }
 
 function requestItem(r) {
-  const item = el("li");
-  item.append(el("strong", r.site));
-  if (r.site_named) item.append(el("span", " (the name the site gave itself)", "muted"));
-  item.append(document.createTextNode(" " + r.what + " as " + r.identity + " (" + r.npub.slice(0, 16) + "…)"));
+  const item = li();
+  const head = el("h3");
+  head.append(el("strong", r.site), document.createTextNode(" " + r.what));
+  item.append(head);
+  if (r.site_named) item.append(el("p", "That's the name the site gave itself.", "muted small"));
+  item.append(signsAs(r.identity, r.role, r.npub, r.kind !== undefined ? "Signs as" : "As"));
   if (r.warning) item.append(el("p", r.warning, "bad"));
   if (r.kind !== undefined) {
     if (r.content) item.append(el("pre", r.content));
     if (r.tags && r.tags.length) item.append(el("pre", r.tags.map((t) => JSON.stringify(t)).join("\n"), "muted"));
   }
-  if (r.peer) item.append(el("p", "With: " + r.peer, "muted"));
+  if (r.peer) item.append(el("p", "With: " + r.peer, "muted small"));
   if (!r.unlocked) item.append(el("p", "Unlock " + r.identity + " to approve this.", "muted"));
   const answer = (decision) => siteAction("/api/sites/answer", { id: r.id, decision });
-  const ok = button("Approve once", () => answer("once"));
+  const ok = button(r.kind !== undefined ? "Sign once" : "Allow once", () => answer("once"), "");
   ok.disabled = !r.unlocked;
   item.append(ok);
   if (r.can_always) {
-    const always = button(r.kind !== undefined ? "Always for kind " + r.kind : "Always for this site", () => answer("always"));
+    const always = button(r.always_for ? "Always " + r.always_for + " from this site" : "Always for this site",
+      () => answer("always"), "quiet");
     always.disabled = !r.unlocked;
     item.append(always);
   }
-  item.append(button("Reject", () => answer("reject")));
+  item.append(button("Reject", () => answer("reject"), "danger"));
   return item;
 }
 
-function renderSites(d) {
+function renderSites() {
+  const d = sites;
   fill($("site-list"), d.sites.length ? d.sites.map(siteItem) : [li("No website connected.", "muted")]);
   fill($("request-list"), d.requests.map(requestItem));
   $("requests").hidden = !d.requests.length;
+  const asking = $("asking");
+  asking.hidden = !d.requests.length;
+  asking.textContent = d.requests.length === 1 ? "1 website asking" : d.requests.length + " websites asking";
   document.title = d.requests.length ? "(" + d.requests.length + ") persona: a website is asking" : "persona";
+  $("sites-count").textContent = d.sites.length ? d.sites.length + " connected" : "";
+  if (!state) return;
+  const mine = d.sites.filter((c) => c.identity === state.acting);
+  fill($("key-site-list"), mine.length ? mine.map((c) => {
+    const item = li();
+    item.append(el("strong", c.name));
+    const bits = [];
+    if (c.always.length) bits.push(c.always.map(permText).join(", "));
+    else bits.push("asks every time");
+    if (!c.connected) bits.push("waiting for the site to connect");
+    else if (c.last_used) bits.push("last request " + ago(c.last_used));
+    item.append(document.createTextNode(" · " + bits.join(" · ")));
+    return item;
+  }) : [li("None.", "muted")]);
 }
 
 let sitesShown = "";
@@ -586,7 +1015,8 @@ async function refreshSites() {
     const key = JSON.stringify(d);
     if (key !== sitesShown) {
       sitesShown = key;
-      renderSites(d);
+      sites = d;
+      renderSites();
     }
   } catch (_) { /* shown on the next action */ }
 }
@@ -596,7 +1026,10 @@ async function siteAction(path, body) {
     const d = await api(path, body);
     showError("");
     sitesShown = JSON.stringify(d);
-    renderSites(d);
+    sites = d;
+    renderSites();
+    // An answer is recorded as the signing finishes, just after this reply.
+    setTimeout(refreshSites, 400);
   } catch (e) {
     showError(e.message);
   }
@@ -614,6 +1047,14 @@ on("site-connect-form", "submit", async (ev) => {
   $("site-uri").value = "";
 });
 
-refreshState().then(() => { refreshEvents(); refreshGrants(); refreshSites(); });
+// Close the Switch menu on a click elsewhere.
+document.addEventListener("click", (ev) => {
+  const sw = $("switch");
+  if (sw.open && !sw.contains(ev.target)) sw.open = false;
+});
+
+showView();
+refreshState().then(() => { refreshGrants(); refreshSites(); refreshTree(); });
 setInterval(refreshSites, 2000);
 setInterval(refreshState, 30000);
+setInterval(refreshTree, 300000);

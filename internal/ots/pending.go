@@ -49,6 +49,13 @@ func Known(dir string) map[string]bool {
 	return out
 }
 
+// Waiting reports whether dir holds a proof for id that isn't in a
+// Bitcoin block yet.
+func Waiting(dir, id string) bool {
+	_, err := os.Stat(filepath.Join(dir, id+".ots"))
+	return err == nil
+}
+
 // Upgraded is what UpgradeDir did with one pending proof.
 type Upgraded struct {
 	ID       string

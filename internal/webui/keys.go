@@ -237,12 +237,21 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleNewKey makes another key: an identity (an organisation, a
-// pseudonym) or a utility key to hold grants. It's unlocked at once.
+// pseudonym) or a utility key to hold grants. It's unlocked at once. A
+// utility key made under a key here gets its grant in the same step:
+// signed by that key, accepted by the new one.
 func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Label      string `json:"label"`
 		Role       string `json:"role"`
 		Passphrase string `json:"passphrase"`
+		SameAs     string `json:"same_as"` // a key whose passphrase this is: checked, so a typo doesn't split them
+		Under      string `json:"under"`   // utility: the key it acts for
+		Grant      *struct {
+			Can   []string `json:"can"`
+			Days  int      `json:"days"`
+			Label string   `json:"label"`
+		} `json:"grant"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		fail(w, http.StatusBadRequest, "bad request")
@@ -268,6 +277,41 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "there's already a key named "+req.Label)
 		return
 	}
+	// Everything that can fail is checked before the movement is used up.
+	var parent keyring.Entry
+	var parentKey *keystore.Record
+	var v grant.Value
+	if req.Under != "" {
+		var ok bool
+		if parent, ok = s.entry(req.Under); !ok || req.Role != keyring.Utility || req.Grant == nil {
+			fail(w, http.StatusBadRequest, "only a utility key goes under another key, with a grant saying what it may do")
+			return
+		}
+		s.mu.Lock()
+		parentKey = s.keys[parent.Label]
+		s.mu.Unlock()
+		if parentKey == nil {
+			fail(w, http.StatusForbidden, fmt.Sprintf("unlock %q first: it signs the new key's grant", parent.Label))
+			return
+		}
+		var err error
+		if v, err = s.grantValue(req.Grant.Can, req.Grant.Days, req.Grant.Label); err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	if req.SameAs != "" {
+		e, ok := s.entry(req.SameAs)
+		if !ok {
+			fail(w, http.StatusBadRequest, "no key named "+req.SameAs)
+			return
+		}
+		st := keystore.FileStore{Path: e.Path, WorkFactor: s.cfg.Keystore.WorkFactor}
+		if _, err := st.Unlock([]byte(req.Passphrase)); err != nil {
+			fail(w, http.StatusForbidden, "that isn't "+e.Label+"'s passphrase")
+			return
+		}
+	}
 	purpose := identity.PurposeIdentity
 	if req.Role == keyring.Utility {
 		purpose = identity.PurposeUtility
@@ -286,7 +330,16 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.keys[e.Label] = &rec
 	s.acting = e.Label
+	if parentKey != nil {
+		s.acting = parent.Label // the grant shows in its tree
+	}
 	s.mu.Unlock()
+	if parentKey != nil {
+		if _, code, err := s.give(r.Context(), parent, parentKey, rec.Persona.PublicKey, &e, &rec, v); err != nil {
+			fail(w, code, "the key "+e.Label+" is made, but its grant isn't: "+err.Error()+". Give it again with Give a grant.")
+			return
+		}
+	}
 	s.handleState(w, r)
 }
 
@@ -432,7 +485,9 @@ type grantView struct {
 	Capabilities []string           `json:"capabilities"`
 	Caps         []grant.Capability `json:"caps"`
 	Partly       []bool             `json:"partly"` // per capability: withdrawn on its own
+	NotBefore    string             `json:"not_before"`
 	NotAfter     string             `json:"not_after"`
+	Stamping     bool               `json:"stamping"` // its timestamp isn't in a Bitcoin block yet
 	State        string             `json:"state"`
 	Accepted     bool               `json:"accepted"`
 	Withdrawn    bool               `json:"withdrawn"`
@@ -446,10 +501,10 @@ type grantView struct {
 func (s *Server) grantViews(ns []grant.Node, me string, labels map[string]string) []grantView {
 	out := []grantView{}
 	for _, n := range ns {
-		_, until := n.Value.Window()
+		from, until := n.Value.Window()
 		v := grantView{ID: n.Event.ID, Depth: n.Depth, Gave: n.Gave, From: npub(n.Grantor), FromLabel: labels[n.Grantor],
 			To: npub(n.Grantee), ToLabel: labels[n.Grantee], Label: n.Value.Label, Caps: n.Value.Capabilities,
-			NotAfter: until.Format(time.RFC3339), State: n.State(), Accepted: n.Accepted, Withdrawn: n.Withdrawn,
+			NotBefore: from.Format(time.RFC3339), NotAfter: until.Format(time.RFC3339), Stamping: s.stamping(n.Event.ID), State: n.State(), Accepted: n.Accepted, Withdrawn: n.Withdrawn,
 			Expired: n.Expired, Next: s.grantViews(n.Next, me, labels)}
 		v.CanWithdraw = !n.Withdrawn && !n.Expired && slices.Contains(n.Withdrawers, me)
 		v.CanAccept = n.Grantee == me && !n.Accepted && !n.Withdrawn && !n.Expired
@@ -510,25 +565,11 @@ func (s *Server) handleGrant(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, err.Error())
 		return
 	}
-	v := grant.Value{Label: strings.TrimSpace(req.Label)}
-	for _, c := range req.Can {
-		if strings.TrimSpace(c) == "" {
-			continue
-		}
-		cp, err := grant.ParseCapability(c)
-		if err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		v.Capabilities = append(v.Capabilities, cp)
+	v, err := s.grantValue(req.Can, req.Days, req.Label)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
 	}
-	if req.Days <= 0 {
-		req.Days = int(grant.SuggestedWindow.Hours() / 24)
-	}
-	now := s.cfg.Now().UTC().Truncate(time.Second)
-	v.NotBefore = now.Add(-5 * time.Minute).Unix() // clock skew between machines
-	v.NotAfter = now.Add(time.Duration(req.Days) * 24 * time.Hour).Unix()
-
 	to := strings.TrimSpace(req.To)
 	var local *keyring.Entry
 	var localKey *keystore.Record
@@ -548,34 +589,68 @@ func (s *Server) handleGrant(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "grant to: a key's name here, or an npub")
 		return
 	}
+	out, code, err := s.give(r.Context(), from, key, grantee, local, localKey, v)
+	if err != nil {
+		fail(w, code, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// grantValue builds a grant's value from the page's lines of
+// capabilities, its days and its name for readers.
+func (s *Server) grantValue(can []string, days int, label string) (grant.Value, error) {
+	v := grant.Value{Label: strings.TrimSpace(label)}
+	for _, c := range can {
+		if strings.TrimSpace(c) == "" {
+			continue
+		}
+		cp, err := grant.ParseCapability(c)
+		if err != nil {
+			return v, err
+		}
+		v.Capabilities = append(v.Capabilities, cp)
+	}
+	if len(v.Capabilities) == 0 {
+		return v, errors.New("say what the key may do: at least one permission")
+	}
+	if days <= 0 {
+		days = int(grant.SuggestedWindow.Hours() / 24)
+	}
+	now := s.cfg.Now().UTC().Truncate(time.Second)
+	v.NotBefore = now.Add(-5 * time.Minute).Unix() // clock skew between machines
+	v.NotAfter = now.Add(time.Duration(days) * 24 * time.Hour).Unix()
+	return v, nil
+}
+
+// give signs and publishes a grant from key to grantee. A grantee that's
+// a key here (local, unlocked as localKey) accepts in the same step.
+func (s *Server) give(ctx context.Context, from keyring.Entry, key *keystore.Record, grantee string,
+	local *keyring.Entry, localKey *keystore.Record, v grant.Value) (map[string]any, int, error) {
 	g, err := grant.NewGrant(key.Persona, grantee, v)
 	if err != nil {
-		fail(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "grant: "))
-		return
+		return nil, http.StatusBadRequest, errors.New(strings.TrimPrefix(err.Error(), "grant: "))
 	}
 	var acc *nostr.Event
 	if local != nil {
 		if acc, err = grant.NewAccept(localKey.Persona, g); err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
+			return nil, http.StatusInternalServerError, err
 		}
 	}
 	out := map[string]any{}
-	pv, err := s.sendSigned(r.Context(), from, g)
+	pv, err := s.sendSigned(ctx, from, g)
 	out["grant"] = pv
 	if err != nil {
-		fail(w, http.StatusBadGateway, "publishing the grant: "+err.Error())
-		return
+		return nil, http.StatusBadGateway, errors.New("publishing the grant: " + err.Error())
 	}
 	if acc != nil {
-		pa, err := s.sendSigned(r.Context(), *local, acc)
+		pa, err := s.sendSigned(ctx, *local, acc)
 		out["accept"] = pa
 		if err != nil {
-			fail(w, http.StatusBadGateway, "the grant is out, but publishing its acceptance failed: "+err.Error())
-			return
+			return nil, http.StatusBadGateway, errors.New("the grant is out, but publishing its acceptance failed: " + err.Error())
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out, http.StatusOK, nil
 }
 
 // findNode looks up a grant in the acting key's tree.

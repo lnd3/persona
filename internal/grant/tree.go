@@ -48,6 +48,13 @@ func Tree(ctx context.Context, src ListSource, me string, now time.Time) (up, do
 	return up, down, nil
 }
 
+// Held finds only the grants above me: the half of Tree a key's place
+// among your keys needs.
+func Held(ctx context.Context, src ListSource, me string, now time.Time) ([]Node, error) {
+	w := &walker{src: src, now: now, authored: map[string][]*nostr.Event{}, about: map[string][]*nostr.Event{}}
+	return w.up(ctx, me, []string{me}, 1)
+}
+
 type walker struct {
 	src      ListSource
 	now      time.Time

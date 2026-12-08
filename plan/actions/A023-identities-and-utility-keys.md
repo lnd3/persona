@@ -242,3 +242,31 @@ verify-build.
   JSON), the CLI without a terminal; in Chromium, the first key, a
   utility key and a second identity each from mouse movement (3–4.5 s
   each); in a real pty, `init` and `keys new --utility` from typing.
+
+2026-12-08 — The app rebuilt around the identity tree (superplan
+persona-todo-20261208T120100Z; the user approved the mockup as drawn).
+- **Tree** on the left: identities at the top, each utility key under
+  every key here that granted it (from the grants it holds on the
+  relays, `/api/tree`, via `grant.Held`), with state chips and alerts
+  per key; grants held from keys elsewhere shown under their holder.
+  Clicking a key acts as it.
+- **Header:** "Acting as ‹key›" always, with a Switch menu; websites
+  asking; lock state.
+- **Making a key** is one dialog: kind, parent identity, name, what it
+  may do and for how long, passphrase (the same as the parent's,
+  checked, or its own), then movement. A utility key's grant is signed
+  by the parent and accepted by the new key in the same request
+  (`/api/keys/new` with `under` and `grant`); nothing is made if any of
+  it would be refused.
+- **Every signature names its key:** website requests show a "Signs as
+  ‹key›" band, buttons say "Sign as ‹key›", the grant dialog says
+  "Signed by ‹key›, published for good".
+- The acting key's page: watch status, grants given (a table with each
+  window's time used, pending timestamps, withdraw), grants held, the
+  websites signing as it; details under More. Websites and Verify a
+  download are their own views.
+- **Not shown:** recovery status; the app has no data on guardians yet,
+  so it links to solemn.network's recovery page.
+- **Tested:** Go tests for the new endpoints and refusals; in Chromium,
+  the whole flow from first key to a website's signature, light, dark
+  and a 390 px phone (no sideways scrolling).

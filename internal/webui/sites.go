@@ -128,6 +128,27 @@ func kindName(k int) string {
 	return "an event of kind " + strconv.Itoa(k)
 }
 
+// kindPlural names many events of kind k, for "Always ‹…› from this site".
+func kindPlural(k int) string {
+	switch k {
+	case 0:
+		return "profile updates"
+	case 1:
+		return "notes"
+	case 3:
+		return "follow-list updates"
+	case 5:
+		return "deletions"
+	case 7:
+		return "reactions"
+	case 22242:
+		return "relay logins"
+	case 27235:
+		return "web logins"
+	}
+	return "kind " + strconv.Itoa(k) + " events"
+}
+
 type siteView struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
@@ -156,6 +177,8 @@ type requestView struct {
 	Peer      string     `json:"peer,omitempty"`
 	Warning   string     `json:"warning,omitempty"`
 	CanAlways bool       `json:"can_always"`
+	AlwaysFor string     `json:"always_for,omitempty"` // what "always" would cover, for its button
+	Role      string     `json:"role,omitempty"`       // the signing key's kind
 	Locked    bool       `json:"locked"`
 	Unlocked  bool       `json:"unlocked"` // the identity is unlocked now
 }
@@ -189,9 +212,12 @@ func (s *Server) sitesResp() map[string]any {
 			v.Npub = npub(pk)
 		}
 		_, v.Unlocked = keys.Secret(p.Identity)
+		if e, ok := s.entry(p.Identity); ok {
+			v.Role = e.Role
+		}
 		if p.Event != nil {
 			k := p.Event.Kind
-			v.Kind, v.Content = &k, p.Event.Content
+			v.Kind, v.Content, v.AlwaysFor = &k, p.Event.Content, kindPlural(k)
 			for _, t := range p.Event.Tags {
 				v.Tags = append(v.Tags, []string(t))
 			}

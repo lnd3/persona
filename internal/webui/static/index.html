@@ -27,6 +27,11 @@
     <ul id="advice"></ul>
   </section>
 
+  <section id="requests" class="banner" hidden>
+    <h2>Websites are asking</h2>
+    <ul id="request-list"></ul>
+  </section>
+
   <section id="foreign" class="banner alert" hidden>
     <h2>Grants signed by your key that weren't made on this computer</h2>
     <p>If you didn't make these on another computer, someone else may have a copy of the key.
@@ -80,6 +85,31 @@
       <p class="muted">Use the same passphrase as your other keys to unlock them together. To move a utility
         key to a build machine: <code>persona keys export NAME --out FILE</code>, then
         <code>persona keys import FILE</code> there.</p>
+    </details>
+  </section>
+
+  <section id="sites" hidden>
+    <h2>Websites</h2>
+    <p class="muted">A website can ask persona to sign as one of your keys (NIP-46 remote signing). Its
+      requests travel encrypted through a relay; persona asks you here, and the site never sees your key.
+      persona has to be running and online, and each request takes a trip through the relay. The relay
+      can't read the requests, but it can see that you and the site are talking.</p>
+    <p class="muted">Revoking a key, naming a successor and grants are never signed for a website.
+      Signed claims (kind 3300) are asked about every time.</p>
+    <ul id="site-list"></ul>
+    <details>
+      <summary>Connect a website</summary>
+      <p class="muted">It signs as the key you're acting as. Either:</p>
+      <form id="site-new-form">
+        <label class="wide">Make an address for a site to connect to: the site's name, for you
+          <input id="site-name" maxlength="80" autocomplete="off" required placeholder="example.org"></label>
+        <button type="submit">Make a bunker address</button>
+      </form>
+      <form id="site-connect-form">
+        <label class="wide">Or paste the nostrconnect:// code the site shows
+          <input id="site-uri" spellcheck="false" autocomplete="off" required placeholder="nostrconnect://…"></label>
+        <button type="submit">Connect</button>
+      </form>
     </details>
   </section>
 

@@ -216,6 +216,10 @@ func (a *app) runUI(c *common, addr string, openBrowser, useTray bool, every tim
 			if !tray.Notify("persona: grants you didn't make", msg) {
 				log.Printf("no desktop notification available; the alert shows in the app")
 			}
+		},
+		OnSiteRequest: func(site, what string) {
+			log.Printf("website request: %s %s", site, what)
+			tray.Notify("persona: "+site, what+". Open persona to answer.")
 		}}, ln.Addr().String())
 	if err != nil {
 		ln.Close()
@@ -278,6 +282,7 @@ func (a *app) runUI(c *common, addr string, openBrowser, useTray bool, every tim
 		}
 	}()
 	go s.WatchLoop(ctx)
+	go s.RunBunker(ctx)
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 

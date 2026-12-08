@@ -65,3 +65,10 @@ h3 { font-size: 14px; margin: 12px 0 2px; }
 details { margin-top: 10px; }
 summary { cursor: pointer; color: var(--accent); margin-bottom: 8px; }
 h2 .pill { vertical-align: middle; font-weight: normal; }
+
+/* Websites (A022): what a site asks to sign, shown as text. */
+pre { white-space: pre-wrap; word-break: break-all; max-height: 12em; overflow: auto; margin: .4em 0; }
+code.wide { display: block; word-break: break-all; margin: .3em 0; }
+#requests { border: 2px solid #b8860b; position: sticky; top: 8px; z-index: 10; background: var(--panel); max-height: 70vh; overflow: auto; }
+#request-list > li, #site-list > li { margin-bottom: .8em; }
+#request-list button, #site-list button { margin: .3em .4em 0 0; }

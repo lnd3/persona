@@ -64,16 +64,20 @@ type env struct {
 	src     *fakeSource
 	alerts  []watch.Report
 	foreign []int
+	answers chan nostr.Event // what the bunker sent to sites
+	asked   chan string      // OnSiteRequest
 }
 
 func newEnv(t *testing.T) *env {
-	e := &env{t: t, now: time.Unix(1_800_000_000, 0), src: &fakeSource{}}
+	e := &env{t: t, now: time.Unix(1_800_000_000, 0), src: &fakeSource{}, answers: make(chan nostr.Event, 64), asked: make(chan string, 64)}
 	ks := keystore.FileStore{Path: filepath.Join(t.TempDir(), "keystore.age"), WorkFactor: 10}
 	s, link, err := New(Config{Keystore: ks, Relays: []string{"ws://127.0.0.1:1"}, Version: "test",
 		Source: e.src, Publish: e.src.publish, Timeout: time.Second,
 		Stamp:     func(context.Context, string) ([]byte, error) { return []byte("pending proof"), nil },
 		OnForeign: func(n int) { e.foreign = append(e.foreign, n) }, Now: func() time.Time { return e.now },
-		OnAlert: func(r watch.Report) { e.alerts = append(e.alerts, r) }}, addr)
+		OnAlert:       func(r watch.Report) { e.alerts = append(e.alerts, r) },
+		PublishTo:     func(_ context.Context, _ []string, evt nostr.Event) error { e.answers <- evt; return nil },
+		OnSiteRequest: func(site, what string) { e.asked <- site + " " + what }}, addr)
 	if err != nil {
 		t.Fatal(err)
 	}

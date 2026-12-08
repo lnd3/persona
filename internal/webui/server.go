@@ -42,6 +42,7 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
+	"github.com/lnd3/persona/internal/bunker"
 	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/keyring"
 	"github.com/lnd3/persona/internal/keystore"
@@ -90,6 +91,13 @@ type Config struct {
 	// by default; tests swap it).
 	Verify VerifyFunc
 	Now    func() time.Time
+	// BunkerFile keeps the websites' connections (A022; default
+	// bunker.json next to the keystore). PublishTo sends the answers to
+	// a connection's relays (tests swap it). OnSiteRequest is told when
+	// a website's request waits for the user: the tray notifies.
+	BunkerFile    string
+	PublishTo     func(ctx context.Context, relays []string, evt nostr.Event) error
+	OnSiteRequest func(site, what string)
 }
 
 // Server is one running web UI.
@@ -114,6 +122,7 @@ type Server struct {
 	foreign  []foreignView
 	foreignN []string // foreign grant ids last reported through OnForeign
 	checking bool
+	bunker   *bunker.Service
 }
 
 // New makes a server for addr (127.0.0.1:port) and returns it with the
@@ -163,6 +172,9 @@ func New(cfg Config, addr string) (*Server, string, error) {
 	sub, _ := fs.Sub(static, "static")
 	s := &Server{cfg: cfg, addr: addr, static: http.FileServerFS(sub), launch: tok, sessions: map[string]bool{},
 		keys: map[string]*keystore.Record{}, acting: keyring.Main}
+	if err := s.openBunker(); err != nil {
+		return nil, "", err
+	}
 	return s, s.link(tok), nil
 }
 
@@ -263,6 +275,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleGrantAccept(w, r)
 	case r.URL.Path == "/api/grant/withdraw" && r.Method == http.MethodPost:
 		s.handleGrantWithdraw(w, r)
+	case r.URL.Path == "/api/sites" && r.Method == http.MethodGet:
+		s.handleSites(w, r)
+	case r.URL.Path == "/api/sites/new" && r.Method == http.MethodPost:
+		s.handleSiteNew(w, r)
+	case r.URL.Path == "/api/sites/connect" && r.Method == http.MethodPost:
+		s.handleSiteConnect(w, r)
+	case r.URL.Path == "/api/sites/remove" && r.Method == http.MethodPost:
+		s.handleSiteRemove(w, r)
+	case r.URL.Path == "/api/sites/answer" && r.Method == http.MethodPost:
+		s.handleSiteAnswer(w, r)
 	case r.URL.Path == "/api/lock" && r.Method == http.MethodPost:
 		s.Lock()
 		w.WriteHeader(http.StatusNoContent)

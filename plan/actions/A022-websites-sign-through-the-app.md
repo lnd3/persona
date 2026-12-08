@@ -1,13 +1,13 @@
 ---
 id: A022
 title: Websites sign through the app - NIP-46 remote signing, and solemn.network's signing steps opened in the app
-status: PLANNING
+status: IN_PROGRESS
 design: D001
 project: P001
 depends:
   - persona:A019
 created: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-08
 ---
 
 ## Context
@@ -41,18 +41,60 @@ parties talking.
 - [x] Cleanup first: v0.1.5 removes A020's native messaging host and
       unregisters it on every start; site and README no longer offer
       the extension
-- [ ] NIP-46 in the app: bunker and nostrconnect connections,
-      `connect`/`get_public_key`/`sign_event`/`nip44_*`, per-site
-      permissions, approval in the app's window and tray notification
-- [ ] Refuse `key_revoke`, `key_successor` (and, with [[A023]],
-      delegations) for websites whatever is approved (from [[A020]])
-- [ ] Choose the identity per site once the app holds several ([[A023]])
-- [ ] Test against a real NIP-46 client library in a real browser
-- [ ] "Open in persona" for `/attest` and `/recovery` (a `persona:` link
-      or the launch link carrying the form), and solemn.network's pages
-      accept a NIP-46 connection next to NIP-07
+- [x] NIP-46 in the app: bunker and nostrconnect connections,
+      `connect`/`get_public_key`/`sign_event`/`nip44_*`/`nip04_*`/`ping`/
+      `switch_relays`, per-site permissions, approval in the app's window
+      and tray notification (`internal/bunker`, `internal/webui/sites.go`)
+- [x] Refuse `key_revoke`, `key_successor` and grants for websites
+      whatever is approved; kind 3300 asked about every time
+- [x] Identity per site: each connection signs as the key that was
+      acting when it was made
+- [x] Test against a real NIP-46 client library in a real browser
+      (nostr-tools 2.26 BunkerSigner in Chromium, local relay)
+- [ ] The app's own release with this (v0.1.6)
+- [ ] solemn.network's pages accept a NIP-46 connection next to NIP-07
+- [ ] "Open in persona" for `/attest` and `/recovery`: probably not
+      needed once those pages speak NIP-46 (the app then signs their
+      steps); the user to decide
 
 ## Log
 
 2026-12-03 — Filed after the user discontinued the extension and chose
 NIP-46 plus "open in the app". Cleanup shipped first.
+
+2026-12-08 — NIP-46 in the app.
+- **Design:** one transport key per connection (a website never sees
+  another's channel; disconnecting ends it). bunker:// carries a
+  one-time secret, compared in constant time; the first site to
+  connect with it is bound and nobody else is answered at all, not even
+  with an error. nostrconnect:// binds the site in the pasted URI and
+  answers with its secret; permissions the URI asks for are not
+  granted. Requests older than 2 minutes, replays and other keys'
+  events are ignored. Connections are kept in `bunker.json` (0600) next
+  to the keystore; transport keys are stored unencrypted there. They can
+  read and answer a site's traffic, not sign as you.
+- **Approval:** every request waits in the app (a banner that stays on
+  screen, a tab-title count, a tray notification) unless "always" was
+  given for that event kind (or nip44/nip04) on that connection; up to 2
+  minutes, then refused. A locked key holds even "always" requests
+  until unlocked. Kind 3300 is never "always" and carries a warning
+  (recovery guardians named). A site's own name (nostrconnect) is marked
+  as such. Refused outright: key_revoke, key_successor, grant,
+  grant_accept, grant_withdraw, kind 24133.
+- **Not used:** go-nostr's DynamicSigner. It doesn't check the connect
+  secret, its approval hook can't wait for the user, it forgets the
+  secret after connect, and its get_relays would crash (inverted nil
+  check). Only its `nip46.Session` encryption is reused.
+- **Tests:** `internal/bunker` (connect, secrets, binding, replays,
+  approval paths, locked key, refusals, encryption, nostrconnect,
+  disconnect), mutation-checked: 11 rules, all caught. The webui test
+  drives it through the endpoints.
+- **Real client:** nostr-tools 2.26's BunkerSigner, bundled, in Chromium
+  against the running app and a local relay. Both connection kinds
+  work; approve "always", then the next note signs in about 12 ms
+  without asking; a key revocation is refused; nip44 works both ways;
+  a rejection reaches the site; while locked, approving is disabled
+  until unlock; after disconnecting, the site gets no answer. A site's
+  `<b>` shows as text. No page errors.
+- **The limit:** the app must be running, online and (to sign)
+  unlocked; it still locks after 5 idle minutes.

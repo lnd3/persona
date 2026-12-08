@@ -63,6 +63,7 @@ function render(st) {
   $("identity").hidden = !st.exists;
   $("keys").hidden = !st.exists;
   $("grants").hidden = !st.exists;
+  $("sites").hidden = !st.exists;
   renderKeys(st);
   $("watch").hidden = !st.exists;
   $("publish").hidden = !st.exists;
@@ -462,5 +463,125 @@ on("verify-form", "submit", async (ev) => {
   }
 });
 
-refreshState().then(() => { refreshEvents(); refreshGrants(); });
+// Websites (A022). Everything a site sends is shown with textContent.
+
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+function button(text, fn, cls) {
+  const b = el("button", text, cls);
+  b.type = "button";
+  b.addEventListener("click", fn);
+  return b;
+}
+
+function permText(p) {
+  return p.startsWith("kind:") ? "always sign kind " + p.slice(5) : "always " + p + " encryption";
+}
+
+function siteItem(c) {
+  const item = el("li");
+  item.append(el("strong", c.name));
+  if (c.site_named) item.append(el("span", " (the name the site gave itself" + (c.url ? ", " + c.url : "") + ")", "muted"));
+  item.append(document.createTextNode(" signs as " + c.identity + " (" + c.npub.slice(0, 16) + "…)"));
+  if (c.connected) {
+    item.append(el("span", c.last_used ? " · last request " + ago(c.last_used) : " · connected", "muted"));
+  } else {
+    const p = el("p", "Waiting for the site. Give it this address (it works for one site, once):", "muted");
+    const code = el("code", c.bunker, "wide");
+    item.append(p, code, button("Copy", () => navigator.clipboard.writeText(c.bunker)));
+  }
+  if (c.always.length) {
+    const ul = el("ul");
+    c.always.forEach((perm) => {
+      const row = el("li", permText(perm) + " ");
+      row.append(button("Ask again", () => siteAction("/api/sites/remove", { id: c.id, perm })));
+      ul.append(row);
+    });
+    item.append(ul);
+  }
+  item.append(button("Disconnect", () => {
+    if (window.confirm("Disconnect " + c.name + "? Its requests won't be answered any more.")) {
+      siteAction("/api/sites/remove", { id: c.id });
+    }
+  }));
+  return item;
+}
+
+function requestItem(r) {
+  const item = el("li");
+  item.append(el("strong", r.site));
+  if (r.site_named) item.append(el("span", " (the name the site gave itself)", "muted"));
+  item.append(document.createTextNode(" " + r.what + " as " + r.identity + " (" + r.npub.slice(0, 16) + "…)"));
+  if (r.warning) item.append(el("p", r.warning, "bad"));
+  if (r.kind !== undefined) {
+    if (r.content) item.append(el("pre", r.content));
+    if (r.tags && r.tags.length) item.append(el("pre", r.tags.map((t) => JSON.stringify(t)).join("\n"), "muted"));
+  }
+  if (r.peer) item.append(el("p", "With: " + r.peer, "muted"));
+  if (!r.unlocked) item.append(el("p", "Unlock " + r.identity + " to approve this.", "muted"));
+  const answer = (decision) => siteAction("/api/sites/answer", { id: r.id, decision });
+  const ok = button("Approve once", () => answer("once"));
+  ok.disabled = !r.unlocked;
+  item.append(ok);
+  if (r.can_always) {
+    const always = button(r.kind !== undefined ? "Always for kind " + r.kind : "Always for this site", () => answer("always"));
+    always.disabled = !r.unlocked;
+    item.append(always);
+  }
+  item.append(button("Reject", () => answer("reject")));
+  return item;
+}
+
+function renderSites(d) {
+  fill($("site-list"), d.sites.length ? d.sites.map(siteItem) : [li("No website connected.", "muted")]);
+  fill($("request-list"), d.requests.map(requestItem));
+  $("requests").hidden = !d.requests.length;
+  document.title = d.requests.length ? "(" + d.requests.length + ") persona: a website is asking" : "persona";
+}
+
+let sitesShown = "";
+
+async function refreshSites() {
+  if (!state || !state.exists) return;
+  try {
+    const d = await api("/api/sites");
+    // Don't redraw (and lose a half-made click) when nothing changed.
+    const key = JSON.stringify(d);
+    if (key !== sitesShown) {
+      sitesShown = key;
+      renderSites(d);
+    }
+  } catch (_) { /* shown on the next action */ }
+}
+
+async function siteAction(path, body) {
+  try {
+    const d = await api(path, body);
+    showError("");
+    sitesShown = JSON.stringify(d);
+    renderSites(d);
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
+on("site-new-form", "submit", async (ev) => {
+  ev.preventDefault();
+  await siteAction("/api/sites/new", { name: $("site-name").value.trim() });
+  $("site-name").value = "";
+});
+
+on("site-connect-form", "submit", async (ev) => {
+  ev.preventDefault();
+  await siteAction("/api/sites/connect", { uri: $("site-uri").value.trim() });
+  $("site-uri").value = "";
+});
+
+refreshState().then(() => { refreshEvents(); refreshGrants(); refreshSites(); });
+setInterval(refreshSites, 2000);
 setInterval(refreshState, 30000);

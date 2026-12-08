@@ -211,3 +211,34 @@ and the NIP-32 labels, suggesting hearth label its own claims too.
 2026-12-08 — superplan told: D003/A023 in its plan/inbox/I016 (reply to
 persona-idea-20261202T010000Z), with what changed from its suggested
 shape, what hearth gets, the labels, and what's still open.
+
+2026-12-08 — New keys from the user's own randomness (superplan
+persona-todo-20261203T160000Z, -20261208T120000Z; superplan D019),
+through seedmix v0.1.0. The user chose to keep seedmix private for now,
+so persona builds only where it can fetch it (this machine, over SSH);
+nobody else can rebuild persona from source, including hearth's
+verify-build.
+- `identity.FromInput(purpose, input)`: `seedmix.Secp256k1` with a
+  device seed made from the same input and used once (persona doesn't
+  keep one yet: every key it keeps is made while asking). Purposes
+  `persona/identity` and `persona/utility`.
+- **App:** creating the first key or any new one asks for movement in a
+  box (seedmix's collector posting to `/api/mix`, checked with
+  `CheckBrowserRequest` and a per-collection token); no movement, no
+  key. **CLI:** `init`, `keys new` and `migrate` ask for random typing
+  (`term.Collect`), through /dev/tty when stdin is piped, and refuse
+  without a terminal. Importing needs neither.
+- `identity.New` (OS randomness alone) is left for tests and
+  throwaway keys; `TestNoOSOnlyKeys` fails if other code calls it or
+  `nostr.GeneratePrivateKey` (allowed: the NIP-03 throwaway key and the
+  NIP-46 transport keys).
+- **Bug found and fixed:** `--keystore` didn't set where `keys new` (and
+  the other key commands) put the keyring, so a key went to the default
+  config folder. Found when a pty test wrote a throwaway key into
+  `~/.config/persona` (removed; it was the only thing there). Test added,
+  which also points HOME at a temp folder.
+- **Tested:** a slow real-movement test per layer (identity, app
+  endpoints), the endpoint's refusals (wrong token, cross-site, not
+  JSON), the CLI without a terminal; in Chromium, the first key, a
+  utility key and a second identity each from mouse movement (3–4.5 s
+  each); in a real pty, `init` and `keys new --utility` from typing.

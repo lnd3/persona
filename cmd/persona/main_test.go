@@ -38,7 +38,7 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) run(stdin string, args ...string) (string, string, error) {
 	var out, errb bytes.Buffer
 	a := &app{stdin: strings.NewReader(stdin), stdout: &out, stderr: &errb,
-		getenv: func(string) string { return "" }, workFactor: 10,
+		getenv: func(string) string { return "" }, workFactor: 10, mix: fastMix,
 		readPassword: func() ([]byte, error) { h.t.Fatal("unexpected terminal prompt"); return nil, nil }}
 	twoWord := map[string]bool{"attest": true, "release": true, "successor": true, "guardian": true, "ots": true}
 	if len(args) > 0 && !twoWord[args[0]] {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"text/tabwriter"
 
+	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keyring"
 	"github.com/lnd3/persona/internal/keystore"
 )
@@ -53,7 +54,7 @@ func (a *app) keysList(args []string) error {
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	r, err := a.ring()
+	r, err := a.ring(&c)
 	if err != nil {
 		return err
 	}
@@ -104,22 +105,22 @@ func (a *app) keysNew(args []string) error {
 	if !keyring.ValidLabel(label) {
 		return fmt.Errorf("%q isn't a usable label: lowercase letters, digits and dashes, up to 32", label)
 	}
-	r, err := a.ring()
+	r, err := a.ring(&c)
 	if err != nil {
 		return err
 	}
 	if _, err := r.Find(label); err == nil {
 		return fmt.Errorf("there's already a key labelled %q", label)
 	}
-	p, pass, err := a.newKey(&c, *imp)
+	role, purpose, why := keyring.Identity, identity.PurposeIdentity, "the identity "+label
+	if *utility {
+		role, purpose, why = keyring.Utility, identity.PurposeUtility, "the utility key "+label
+	}
+	p, pass, err := a.newKey(&c, *imp, purpose, why)
 	if err != nil {
 		return err
 	}
 	defer clear(pass)
-	role := keyring.Identity
-	if *utility {
-		role = keyring.Utility
-	}
 	e, err := r.Create(label, role, pass, keystore.NewRecord(p))
 	if err != nil {
 		return err
@@ -140,7 +141,7 @@ func (a *app) keysExport(args []string) error {
 	if fs.NArg() != 1 || *out == "" {
 		return errors.New("usage: persona keys export LABEL --out FILE")
 	}
-	r, err := a.ring()
+	r, err := a.ring(&c)
 	if err != nil {
 		return err
 	}
@@ -194,7 +195,7 @@ func (a *app) keysImport(args []string) error {
 	if err != nil {
 		return err
 	}
-	r, err := a.ring()
+	r, err := a.ring(&c)
 	if err != nil {
 		return err
 	}

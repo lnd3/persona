@@ -19,7 +19,7 @@ import (
 func ringRun(t *testing.T, env map[string]string, stdin string, args ...string) (string, string, error) {
 	var out, errb bytes.Buffer
 	a := &app{stdin: strings.NewReader(stdin), stdout: &out, stderr: &errb,
-		getenv: func(k string) string { return env[k] }, workFactor: 10,
+		getenv: func(k string) string { return env[k] }, workFactor: 10, mix: fastMix,
 		readPassword: func() ([]byte, error) { t.Fatal("unexpected terminal prompt"); return nil, nil }}
 	err := a.run(args)
 	return out.String(), errb.String(), err

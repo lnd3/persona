@@ -6,6 +6,7 @@
 <title>persona</title>
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="style.css">
+<script src="/seedmix.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -50,6 +51,10 @@
       <label>Again <input type="password" id="create-pass2" autocomplete="new-password" minlength="8" required></label>
       <button type="submit">Create key</button>
     </form>
+    <div id="create-mix" class="mixbox" hidden>Move your mouse (or finger) around in here, freely, until the bar is full.</div>
+    <progress id="create-bar" max="1" value="0" hidden></progress>
+    <p class="muted">The key is made from your own movement mixed with the computer's randomness, so it
+      doesn't depend on either alone.</p>
   </section>
 
   <section id="identity" hidden>
@@ -82,6 +87,8 @@
         <label>Again <input type="password" id="newkey-pass2" autocomplete="new-password" minlength="8" required></label>
         <button type="submit">Create</button>
       </form>
+      <div id="newkey-mix" class="mixbox" hidden>Move your mouse (or finger) around in here, freely, until the bar is full.</div>
+      <progress id="newkey-bar" max="1" value="0" hidden></progress>
       <p class="muted">Use the same passphrase as your other keys to unlock them together. To move a utility
         key to a build machine: <code>persona keys export NAME --out FILE</code>, then
         <code>persona keys import FILE</code> there.</p>

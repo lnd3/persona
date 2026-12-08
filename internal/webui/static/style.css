@@ -72,3 +72,16 @@ code.wide { display: block; word-break: break-all; margin: .3em 0; }
 #requests { border: 2px solid #b8860b; position: sticky; top: 8px; z-index: 10; background: var(--panel); max-height: 70vh; overflow: auto; }
 #request-list > li, #site-list > li { margin-bottom: .8em; }
 #request-list button, #site-list button { margin: .3em .4em 0 0; }
+
+/* Key making from movement (seedmix). */
+.mixbox { height: 180px; margin: 10px 0 6px; border: 2px dashed var(--muted); border-radius: 10px;
+  display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 16px;
+  color: var(--muted); user-select: none; cursor: crosshair; touch-action: none; }
+progress { width: 100%; }
+
+/* Key making from movement (seedmix). */
+.mixbox { height: 180px; margin: 10px 0 6px; border: 2px dashed var(--muted); border-radius: 10px;
+  display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 16px;
+  color: var(--muted); user-select: none; cursor: crosshair; touch-action: none; }
+.mixbox[hidden] { display: none !important; }
+progress { width: 100%; }

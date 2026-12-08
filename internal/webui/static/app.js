@@ -291,11 +291,42 @@ async function refreshEvents() {
 
 function on(id, ev, fn) { $(id).addEventListener(ev, fn); }
 
+// movement collects the user's mouse or touch movement in the box (the
+// seedmix collector) for the next new key; the backend decides when
+// there's enough.
+async function movement(boxId, barId) {
+  const box = $(boxId), bar = $(barId);
+  const intro = box.textContent;
+  box.hidden = bar.hidden = false;
+  bar.value = 0;
+  box.scrollIntoView({ block: "center", behavior: "smooth" });
+  try {
+    const { token } = await api("/api/mix/start", {});
+    let last = null;
+    const send = async (batch) => {
+      const res = await fetch("/api/mix", { method: "POST", body: JSON.stringify(batch),
+        headers: { "Content-Type": "application/json", "X-Persona": "1", "X-Seedmix-Token": token } });
+      if (res.ok) last = await res.json();
+      return res;
+    };
+    for (;;) {
+      await window.seedmix.collect(box, { send, onProgress: (p) => { bar.value = Math.max(bar.value, p * 0.95); } });
+      if (last && last.ready) break;
+      box.textContent = (last && last.why) || "Almost: keep moving a little longer.";
+    }
+    bar.value = 1;
+  } finally {
+    box.hidden = bar.hidden = true;
+    box.textContent = intro;
+  }
+}
+
 on("create-form", "submit", async (ev) => {
   ev.preventDefault();
   const a = $("create-pass").value, b = $("create-pass2").value;
   if (a !== b) { showError("The two passphrases differ."); return; }
   try {
+    await movement("create-mix", "create-bar");
     render(await api("/api/create", { passphrase: a }));
     showError("");
     $("create-pass").value = $("create-pass2").value = "";
@@ -336,6 +367,7 @@ on("newkey-form", "submit", async (ev) => {
   const a = $("newkey-pass").value, b = $("newkey-pass2").value;
   if (a !== b) { showError("The two passphrases differ."); return; }
   try {
+    await movement("newkey-mix", "newkey-bar");
     render(await api("/api/keys/new", { label: $("newkey-label").value.trim(), role: $("newkey-role").value, passphrase: a }));
     showError("");
     $("newkey-pass").value = $("newkey-pass2").value = $("newkey-label").value = "";

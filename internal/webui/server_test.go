@@ -77,7 +77,8 @@ func newEnv(t *testing.T) *env {
 		OnForeign: func(n int) { e.foreign = append(e.foreign, n) }, Now: func() time.Time { return e.now },
 		OnAlert:       func(r watch.Report) { e.alerts = append(e.alerts, r) },
 		PublishTo:     func(_ context.Context, _ []string, evt nostr.Event) error { e.answers <- evt; return nil },
-		OnSiteRequest: func(site, what string) { e.asked <- site + " " + what }}, addr)
+		OnSiteRequest: func(site, what string) { e.asked <- site + " " + what },
+		NewKey:        func(string) (identity.Persona, error) { return identity.New() }}, addr)
 	if err != nil {
 		t.Fatal(err)
 	}

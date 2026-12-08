@@ -87,6 +87,10 @@ type app struct {
 	readPassword    func() ([]byte, error)
 	getenv          func(string) string
 	workFactor      int
+	// mix makes a new key from the user's randomness (mixkey.go); tests
+	// swap it. openTTY opens the terminal to type into when stdin isn't one.
+	mix     func(purpose, why string) (identity.Persona, error)
+	openTTY func() (*os.File, error)
 
 	stdinBuf *bufio.Reader
 }
@@ -203,7 +207,7 @@ func (a *app) store(c *common) (keystore.FileStore, error) {
 		return keystore.FileStore{Path: c.keystore, WorkFactor: a.workFactor}, nil
 	}
 	if as != "" && as != keyring.Main {
-		r, err := a.ring()
+		r, err := a.ring(c)
 		if err != nil {
 			return keystore.FileStore{}, err
 		}
@@ -230,7 +234,13 @@ func (a *app) mainPath() (string, error) {
 }
 
 // ring is every key on this machine, in the main key's folder.
-func (a *app) ring() (keyring.Ring, error) {
+// ring is the keyring: next to --keystore when it's given (so a
+// command never reaches past the keystore it was pointed at), else next
+// to $PERSONA_KEYSTORE or the default.
+func (a *app) ring(c *common) (keyring.Ring, error) {
+	if c != nil && c.keystore != "" {
+		return keyring.Ring{Root: filepath.Dir(c.keystore), WorkFactor: a.workFactor}, nil
+	}
 	p, err := a.mainPath()
 	if err != nil {
 		return keyring.Ring{}, err
@@ -300,7 +310,7 @@ func (a *app) cmdInit(args []string) error {
 	if s.Exists() {
 		return fmt.Errorf("%w: %s", keystore.ErrExists, s.Path)
 	}
-	p, pass, err := a.newKey(&c, *imp)
+	p, pass, err := a.newKey(&c, *imp, identity.PurposeIdentity, "your persona identity")
 	if err != nil {
 		return err
 	}
@@ -317,7 +327,7 @@ func (a *app) cmdInit(args []string) error {
 
 // newKey makes (or, with imp, reads) a private key and asks for the
 // passphrase to keep it under.
-func (a *app) newKey(c *common, imp bool) (identity.Persona, []byte, error) {
+func (a *app) newKey(c *common, imp bool, purpose, why string) (identity.Persona, []byte, error) {
 	var p identity.Persona
 	var err error
 	if imp {
@@ -330,7 +340,7 @@ func (a *app) newKey(c *common, imp bool) (identity.Persona, []byte, error) {
 		if err != nil {
 			return p, nil, err
 		}
-	} else if p, err = identity.New(); err != nil {
+	} else if p, err = a.makeKey(purpose, why); err != nil {
 		return p, nil, err
 	}
 	pass, err := a.newPassphrase(c.passphraseFile)

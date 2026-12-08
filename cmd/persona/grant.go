@@ -99,7 +99,7 @@ func (a *app) grantGive(args []string) error {
 	// The grantee: a key here (by label or npub), or anyone's npub.
 	var local *common
 	grantee, err := parsePublic(*to)
-	if r, rerr := a.ring(); rerr == nil {
+	if r, rerr := a.ring(&c); rerr == nil {
 		if e, ferr := r.Find(*to); ferr == nil {
 			local = &common{as: e.Label, passphraseFile: *granteePass, relays: c.relays}
 			if e.Label == "main" {

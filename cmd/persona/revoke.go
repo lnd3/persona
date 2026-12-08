@@ -220,7 +220,7 @@ func (a *app) cmdMigrate(args []string) error {
 	if err != nil {
 		return err
 	}
-	next, err := identity.New()
+	next, err := a.makeKey(identity.PurposeIdentity, "your new key")
 	if err != nil {
 		return err
 	}

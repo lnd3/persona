@@ -218,9 +218,9 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "a key already exists in "+s.cfg.Keystore.Path)
 		return
 	}
-	p, err := identity.New()
+	p, err := s.newPersona(identity.PurposeIdentity)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, err.Error())
+		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	rec := keystore.NewRecord(p)
@@ -260,9 +260,21 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "\"main\" is your first key's name; pick another")
 		return
 	}
-	p, err := identity.New()
+	if !keyring.ValidLabel(req.Label) || (req.Role != keyring.Identity && req.Role != keyring.Utility) {
+		fail(w, http.StatusBadRequest, "a name of lowercase letters, digits and dashes, and a kind: identity or utility")
+		return
+	}
+	if _, taken := s.entry(req.Label); taken {
+		fail(w, http.StatusBadRequest, "there's already a key named "+req.Label)
+		return
+	}
+	purpose := identity.PurposeIdentity
+	if req.Role == keyring.Utility {
+		purpose = identity.PurposeUtility
+	}
+	p, err := s.newPersona(purpose)
 	if err != nil {
-		fail(w, http.StatusInternalServerError, err.Error())
+		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	rec := keystore.NewRecord(p)

@@ -42,8 +42,11 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
+	"github.com/lnd3/seedmix"
+
 	"github.com/lnd3/persona/internal/bunker"
 	"github.com/lnd3/persona/internal/grant"
+	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keyring"
 	"github.com/lnd3/persona/internal/keystore"
 	"github.com/lnd3/persona/internal/ots"
@@ -98,6 +101,9 @@ type Config struct {
 	BunkerFile    string
 	PublishTo     func(ctx context.Context, relays []string, evt nostr.Event) error
 	OnSiteRequest func(site, what string)
+	// NewKey makes a key without the user's movement: tests only (the
+	// app itself always uses the movement collected through /api/mix).
+	NewKey func(purpose string) (identity.Persona, error)
 }
 
 // Server is one running web UI.
@@ -123,6 +129,8 @@ type Server struct {
 	foreignN []string // foreign grant ids last reported through OnForeign
 	checking bool
 	bunker   *bunker.Service
+	mixPool  *seedmix.Pool // movement for the next new key
+	mixToken string
 }
 
 // New makes a server for addr (127.0.0.1:port) and returns it with the
@@ -275,6 +283,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleGrantAccept(w, r)
 	case r.URL.Path == "/api/grant/withdraw" && r.Method == http.MethodPost:
 		s.handleGrantWithdraw(w, r)
+	case r.URL.Path == "/api/mix/start" && r.Method == http.MethodPost:
+		s.handleMixStart(w, r)
+	case r.URL.Path == "/api/mix" && r.Method == http.MethodPost:
+		s.handleMixEvents(w, r)
+	case r.URL.Path == "/seedmix.js" && r.Method == http.MethodGet:
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		_, _ = w.Write(seedmix.CollectorJS)
 	case r.URL.Path == "/api/sites" && r.Method == http.MethodGet:
 		s.handleSites(w, r)
 	case r.URL.Path == "/api/sites/new" && r.Method == http.MethodPost:

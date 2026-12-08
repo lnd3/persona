@@ -56,10 +56,10 @@ type verifyReq struct {
 	// new lines: every one must have signed (the reader's policy, D003).
 	Creator string `json:"creator"`
 	// Need is how many different keys must have signed; 0 means 1.
-	Need    int               `json:"need"`
-	App     string            `json:"app"`
-	Tag     string            `json:"tag"`
-	Files   map[string]string `json:"files"`
+	Need  int               `json:"need"`
+	App   string            `json:"app"`
+	Tag   string            `json:"tag"`
+	Files map[string]string `json:"files"`
 }
 
 // policyView is the verdict over every creator named, for the page.
@@ -74,19 +74,19 @@ type policyView struct {
 
 // verifyView is one creator's report with keys as npubs, for the page.
 type verifyView struct {
-	OK         bool              `json:"ok"`
-	App        string            `json:"app"`
-	Tag        string            `json:"tag"`
-	Creator    string            `json:"creator"`
-	KeyState   string            `json:"key_state"`
-	MovedTo    string            `json:"moved_to,omitempty"`
-	FileCount  int               `json:"file_count"`
-	Signed     []release.Signed  `json:"signed"`
-	Rebuilds   []rebuildView     `json:"rebuilds"`
-	Agreeing   int               `json:"agreeing"`
-	Problems   []string          `json:"problems"`
-	Notes      []string          `json:"notes"`
-	Files      map[string]string `json:"files"`
+	OK        bool              `json:"ok"`
+	App       string            `json:"app"`
+	Tag       string            `json:"tag"`
+	Creator   string            `json:"creator"`
+	KeyState  string            `json:"key_state"`
+	MovedTo   string            `json:"moved_to,omitempty"`
+	FileCount int               `json:"file_count"`
+	Signed    []release.Signed  `json:"signed"`
+	Rebuilds  []rebuildView     `json:"rebuilds"`
+	Agreeing  int               `json:"agreeing"`
+	Problems  []string          `json:"problems"`
+	Notes     []string          `json:"notes"`
+	Files     map[string]string `json:"files"`
 }
 
 type rebuildView struct {

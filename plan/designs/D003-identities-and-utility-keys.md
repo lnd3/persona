@@ -205,7 +205,7 @@ Both are lookups by known authors, which relays index.
 5. **Withdrawal of some or all capabilities** ("depermission", the
    user's addition), by any grantor up the chain or the grantee.
 
-## Open: thresholds (co-signing), raised by the user 2026-12-07
+## Thresholds (co-signing), raised by the user 2026-12-07
 
 Several identities can grant the same key (A -> U, B -> U), with the
 same or unrelated capabilities. Each grant is its own branch: it counts
@@ -223,13 +223,29 @@ against different thefts:
   machines and are the likelier theft; signers on separate machines
   that rebuild independently also show the build reproduces.
 
-Proposal, awaiting the user: a threshold is the **reader's policy**,
+Decided 2026-12-08 (the user): a threshold is the **reader's policy**,
 never baked into grants (trust is relative to the viewer, per
-CLAUDE.md): `--root A --root B --need 2` and the same in the app's
-verify panel. A group that wants readers to agree on its policy
-publishes it as a claim signed by each member (the recovery guardians'
-pattern), and readers may adopt it. Per-act co-signing first, since it
-needs nothing new on the signing side.
+CLAUDE.md). Per-act co-signing first, since it needs nothing new on
+the signing side. Built for releases (`release.Judge`):
+
+- `persona release verify --creator A [--creator B ...] [--need N]`,
+  and the same in the app's "Verify a download" (creators separated by
+  spaces, "Different keys needed").
+- Every creator named must have a valid claim matching every file (its
+  own report OK, conflicts included).
+- At least N **different** signing keys must have such a claim, across
+  all the creators. One key granted by both A and B, signing for each,
+  counts once.
+- The honest limit, shown with the panel: N keys guard against one
+  stolen utility key, not a stolen identity key, which can grant new
+  keys and sign through them. Naming several creators guards against
+  that.
+- `--json` now prints the verdict: `{app, tag, files, need, creators:
+  [one report per creator], signers, ok, problems}`.
+
+Not built yet: k of n grantors as its own rule (naming creators is
+all-of), and a group publishing its policy as a claim each member signs
+(the recovery guardians' pattern), for readers to adopt.
 
 ## Also
 
@@ -254,3 +270,7 @@ grants, acceptances and withdrawals.
 2026-12-07 — The app shows the tree: grants held (up to the roots) and
 given (down to sub-grants), several grantors per key, withdrawals from
 above. The user raised thresholds; see "Open: thresholds".
+
+2026-12-08 — The user decided thresholds are the reader's policy,
+per-act co-signing first. Built for releases: several creators (all
+must sign) and N different signing keys.

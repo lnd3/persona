@@ -48,7 +48,11 @@ build machine ([[A021]]) wait on it. Decisions made by the user
       timestamps itself. Export stays in the CLI (`keys export`)
 - [x] App: show a grant's whole chain (sub-grants below a utility key),
       and withdraw a sub-grant from a grantor above it
-- [ ] Thresholds (D003 "Open: thresholds"): the user to decide
+- [x] Thresholds, the reader's policy (D003 "Thresholds"): per-act
+      co-signing for releases, `--creator` (several) and `--need N`,
+      in the CLI and the app's verify panel
+- [ ] Thresholds, later: k of n grantors as its own rule; a group's
+      published policy for readers to adopt
 - [ ] Release machine: a utility key for persona's releases; persona's
       `release.json` gets `creator`; sign a real release with it
 - [ ] Tell superplan the design's id (reply to
@@ -166,3 +170,20 @@ several identities in the keystore and CLI.
   Mutation-checked (one survivor: the per-event author check, a guard
   against relays returning others' events, which the fake relay never
   does). Driven in Chromium against a local relay: no page errors.
+
+2026-12-08 — Per-act co-signing as the reader's policy (the user
+decided). `release.Judge` over one report per creator: every creator
+named must check out, and at least N different keys must have signed
+matching claims. `release verify` takes several `--creator`s and
+`--need`, and its `--json` is now the verdict, with one report per
+creator under `creators`; hearth hasn't been told the format yet, so
+nothing depends on the old one. The app's panel has the same.
+- **Tests:** a table over need, duplicate keys, invalid, mismatched
+  and pending claims, failed reports, several creators, and a key
+  shared by two creators. Each rule mutation-checked (all caught; the
+  one survivor is equivalent). The webui test covers two creators,
+  need 2, and the new bad requests.
+- **Run:** two real keys on a local relay: need 2 with one creator
+  fails, two creators with only A signed fails naming creator 2, both
+  signed with need 2 passes, need 3 fails. Same in Chromium through
+  the panel; no page errors.

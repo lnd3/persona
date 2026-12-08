@@ -140,12 +140,18 @@
       creator's key is still good, and who else rebuilt them from source. The files are hashed here
       in the page; only their names and hashes are used, and the files go nowhere.</p>
     <form id="verify-form">
-      <label class="wide">Creator (npub) <input id="verify-creator" spellcheck="false" autocomplete="off" required></label>
+      <label class="wide">Creator (npub; to require several creators, separate them with spaces)
+        <input id="verify-creator" spellcheck="false" autocomplete="off" required></label>
+      <label>Different keys needed <input id="verify-need" type="number" min="1" max="16" value="1" required></label>
       <label>App <input id="verify-app" spellcheck="false" autocomplete="off" required placeholder="persona"></label>
       <label>Tag <input id="verify-tag" spellcheck="false" autocomplete="off" required placeholder="v0.1.2"></label>
       <label class="wide">Files <input type="file" id="verify-files" multiple required></label>
       <button type="submit" id="verify-btn">Verify</button>
     </form>
+    <p class="muted">Your policy, not the creator's: every creator you name must have signed these files,
+      and at least that many different keys must have. 2 keys guards against one stolen build key.
+      Naming several creators guards against one of them losing their identity key; more keys alone
+      doesn't, because a stolen identity key can grant new keys and sign through them.</p>
     <div id="verify-result" hidden>
       <p id="verify-verdict" class="verdict"></p>
       <ul id="verify-lines"></ul>

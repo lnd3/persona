@@ -383,17 +383,12 @@ async function sha256Hex(file) {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function renderVerify(r) {
-  const verdict = $("verify-verdict");
-  verdict.className = "verdict " + (r.ok ? "ok" : "bad");
-  verdict.textContent = r.ok
-    ? "OK: the creator signed exactly these files with a good key."
-    : "NOT OK: don't trust these files on the creator's word.";
+function creatorLines(r, several) {
   const lines = [li(r.app + " " + r.tag + " by " + r.creator)];
   let key = "Creator's key: " + r.key_state;
   if (r.moved_to) key += " (moved to " + r.moved_to + ")";
   lines.push(li(key));
-  lines.push(li("Files checked: " + r.file_count));
+  if (!several) lines.push(li("Files checked: " + r.file_count));
   r.signed.forEach((s) => {
     const label = s.pending ? "Signed release (waiting for its timestamp): "
       : !s.valid ? "Signed release (doesn't count): " : s.match ? "Signed release (matches): " : "Signed release (your files differ): ";
@@ -412,8 +407,29 @@ function renderVerify(r) {
   }
   r.notes.forEach((n) => lines.push(li("Note: " + n)));
   r.problems.forEach((p) => lines.push(li("Problem: " + p, "bad")));
+  if (several) lines.push(li(r.ok ? "This creator: signed these files with a good key." : "This creator: not signed with a good key.", r.ok ? "ok" : "bad"));
+  return lines;
+}
+
+function renderVerify(v) {
+  const several = v.creators.length > 1;
+  const simple = !several && v.need === 1;
+  const verdict = $("verify-verdict");
+  verdict.className = "verdict " + (v.ok ? "ok" : "bad");
+  verdict.textContent = !v.ok ? "NOT OK: don't trust these files on the creator's word."
+    : simple ? "OK: the creator signed exactly these files with a good key."
+    : "OK: these files were signed as your policy asks.";
+  let lines = [];
+  if (several) lines.push(li("Files checked: " + v.creators[0].file_count));
+  v.creators.forEach((r) => { lines = lines.concat(creatorLines(r, several)); });
+  if (!simple) {
+    lines.push(li("Your policy: " + v.creators.length + " creator(s) must each sign, and " + v.need +
+      " different key(s). Signed by " + v.signers.length + (v.signers.length ? ": " + v.signers.join(", ") : "") + ".",
+      v.ok ? "ok" : "bad"));
+  }
+  v.problems.forEach((p) => lines.push(li("Problem: " + p, "bad")));
   fill($("verify-lines"), lines);
-  fill($("verify-limits"), r.limits.map((l) => li(l)));
+  fill($("verify-limits"), v.limits.map((l) => li(l)));
   $("verify-result").hidden = false;
 }
 
@@ -432,6 +448,7 @@ on("verify-form", "submit", async (ev) => {
     btn.textContent = "Checking…";
     renderVerify(await api("/api/verify-release", {
       creator: $("verify-creator").value.trim(),
+      need: Number($("verify-need").value) || 1,
       app: $("verify-app").value.trim(),
       tag: $("verify-tag").value.trim(),
       files,

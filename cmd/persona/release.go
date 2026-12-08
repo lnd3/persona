@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,11 +25,15 @@ Releases (creator-signed; hearth's org.cinderapps.hearth.software.release):
                                      (or, with --for, for a creator who granted you that);
                                      --publish also timestamps it (run 'persona ots upgrade'
                                      later), which keeps it valid if your key is revoked
-  persona release verify --creator NPUB --app APP --tag TAG (--dir DIR | FILE ...)
-         [--esplora URL] [--no-chain] [--json]
+  persona release verify --creator NPUB [--creator NPUB ...] [--need N]
+         --app APP --tag TAG (--dir DIR | FILE ...) [--esplora URL] [--no-chain] [--json]
                                      check downloaded files against the creator's signed
                                      release, the creator key's revocation status, and
-                                     who reproduced the build; exits non-zero unless it checks out
+                                     who reproduced the build; exits non-zero unless it checks out.
+                                     Your policy: every --creator must have signed these files,
+                                     and --need N different keys must have (default 1). --need 2
+                                     guards against one stolen build key; naming several creators
+                                     guards against one stolen identity key
 
 A rebuild only shows that the files match their source, not that the
 source is safe, and a stolen key can sign releases until it's revoked.
@@ -127,7 +132,9 @@ func (a *app) cmdReleaseSign(args []string) error {
 func (a *app) cmdReleaseVerify(args []string) error {
 	var c common
 	fs := a.flags("release verify", &c)
-	creator := fs.String("creator", "", "npub (or hex) of the release's creator")
+	var creators multi
+	fs.Var(&creators, "creator", "npub (or hex) of the release's creator (repeatable: every one must have signed)")
+	need := fs.Int("need", 1, "how many different keys must have signed these files")
 	appName := fs.String("app", "", "app name")
 	tag := fs.String("tag", "", "release tag")
 	dir := fs.String("dir", "", "check every file in this folder except release.json")
@@ -138,13 +145,24 @@ func (a *app) cmdReleaseVerify(args []string) error {
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	if *creator == "" || *appName == "" || *tag == "" {
+	if len(creators) == 0 || *appName == "" || *tag == "" {
 		return errors.New("usage: persona release verify --creator NPUB --app APP --tag TAG (--dir DIR | FILE ...)")
 	}
-	ck, err := parsePublic(*creator)
-	if err != nil {
-		return fmt.Errorf("--creator: %w", err)
+	if *need < 1 {
+		return errors.New("--need must be at least 1")
 	}
+	var cks []string
+	for _, c := range creators {
+		ck, err := parsePublic(c)
+		if err != nil {
+			return fmt.Errorf("--creator: %w", err)
+		}
+		if slices.Contains(cks, ck) {
+			return fmt.Errorf("--creator %s given twice", c)
+		}
+		cks = append(cks, ck)
+	}
+	var err error
 	files := map[string]string{}
 	if *dir != "" {
 		if files, err = release.HashDir(*dir); err != nil {
@@ -169,35 +187,66 @@ func (a *app) cmdReleaseVerify(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 	r := a.resolver(&c, *esplora, *noChain)
-	chain, err := r.Resolve(ctx, ck)
-	if err != nil {
-		return err
+	var reps []release.Report
+	for _, ck := range cks {
+		chain, err := r.Resolve(ctx, ck)
+		if err != nil {
+			return err
+		}
+		rep, err := release.Verify(ctx, release.Inputs{
+			Source: r.Source,
+			Chain:  chain,
+			Heights: func(ctx context.Context, ids []string) (map[string]int64, error) {
+				return r.ProvenHeights(ctx, ids, chain.Tip)
+			},
+			Granted: grant.Checker(r, chain.Tip),
+		}, *appName, *tag, files)
+		if err != nil {
+			return err
+		}
+		reps = append(reps, rep)
 	}
-	rep, err := release.Verify(ctx, release.Inputs{
-		Source: r.Source,
-		Chain:  chain,
-		Heights: func(ctx context.Context, ids []string) (map[string]int64, error) {
-			return r.ProvenHeights(ctx, ids, chain.Tip)
-		},
-		Granted: grant.Checker(r, chain.Tip),
-	}, *appName, *tag, files)
-	if err != nil {
-		return err
-	}
+	v := release.Judge(reps, *need)
 	if *asJSON {
-		if err := a.printJSON(rep); err != nil {
+		if err := a.printJSON(v); err != nil {
 			return err
 		}
 	} else {
-		a.printReleaseReport(rep, ck)
+		for i, rep := range reps {
+			a.printReleaseReport(rep, cks[i], len(reps) > 1)
+		}
+		a.printVerdict(v)
 	}
-	if !rep.OK {
+	if !v.OK {
 		return errors.New("release check failed")
 	}
 	return nil
 }
 
-func (a *app) printReleaseReport(rep release.Report, creator string) {
+func (a *app) printVerdict(v release.Verdict) {
+	w := a.stdout
+	if v.Need > 1 || len(v.Reports) > 1 {
+		names := make([]string, len(v.Signers))
+		for i, k := range v.Signers {
+			names[i] = npubOf(k)
+		}
+		fmt.Fprintf(w, "your policy: %d creator(s) must each sign, and %d different key(s); signed by %d: %s\n",
+			len(v.Reports), v.Need, len(v.Signers), strings.Join(names, ", "))
+	}
+	for _, p := range v.Problems {
+		fmt.Fprintf(w, "  PROBLEM: %s\n", p)
+	}
+	switch {
+	case v.OK && v.Need == 1 && len(v.Reports) == 1:
+		fmt.Fprintln(w, "OK: the creator signed exactly these files with a good key.")
+	case v.OK:
+		fmt.Fprintln(w, "OK: these files were signed as your policy asks.")
+	default:
+		fmt.Fprintln(w, "NOT OK: don't trust these files on the creator's word.")
+	}
+}
+
+func (a *app) printReleaseReport(rep release.Report, creator string, several bool) {
 	w := a.stdout
 	fmt.Fprintf(w, "%s %s, creator %s\n", rep.App, rep.Tag, npubOf(creator))
 	fmt.Fprintf(w, "  creator key: %s", rep.Chain.State)
@@ -238,9 +287,11 @@ func (a *app) printReleaseReport(rep release.Report, creator string) {
 	for _, p := range rep.Problems {
 		fmt.Fprintf(w, "  PROBLEM: %s\n", p)
 	}
-	if rep.OK {
-		fmt.Fprintln(w, "OK: the creator signed exactly these files with a good key.")
-	} else {
-		fmt.Fprintln(w, "NOT OK: don't trust these files on the creator's word.")
+	if several {
+		if rep.OK {
+			fmt.Fprintln(w, "  this creator: signed these files with a good key")
+		} else {
+			fmt.Fprintln(w, "  this creator: NOT signed with a good key")
+		}
 	}
 }

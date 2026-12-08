@@ -354,13 +354,35 @@ func TestVerifyRelease(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("verify: %d %s", w.Code, w.Body)
 	}
-	var v verifyView
-	_ = json.Unmarshal(w.Body.Bytes(), &v)
+	var pv policyView
+	_ = json.Unmarshal(w.Body.Bytes(), &pv)
 	if got.creator != creator.PublicKey || got.app != "persona" || got.files["persona-linux-amd64.tar.gz"] != h {
 		t.Fatalf("passed on wrong: %+v", got)
 	}
-	if !v.OK || v.Creator != cnpub || v.Signed[0].Signer != cnpub || v.Rebuilds[0].Attester != cnpub || v.Agreeing != 1 || len(v.LimitNotes) == 0 {
+	if !pv.OK || pv.Need != 1 || len(pv.Creators) != 1 || len(pv.Signers) != 1 || pv.Signers[0] != cnpub || len(pv.LimitNotes) == 0 {
+		t.Fatalf("view: %+v", pv)
+	}
+	v := pv.Creators[0]
+	if !v.OK || v.Creator != cnpub || v.Signed[0].Signer != cnpub || v.Rebuilds[0].Attester != cnpub || v.Agreeing != 1 {
 		t.Fatalf("view: %+v", v)
+	}
+
+	// The reader's policy: two creators, each checked; one signing key
+	// between them falls short of need 2.
+	other, _ := identity.New()
+	onpub, _ := other.Npub()
+	var asked []string
+	e.s.cfg.Verify = func(_ context.Context, c, app, tag string, files map[string]string) (release.Report, error) {
+		asked = append(asked, c)
+		return release.Report{App: app, Tag: tag, Files: files, OK: true,
+			Signed: []release.Signed{{Signer: creator.PublicKey, EventID: strings.Repeat("e", 64), Commit: strings.Repeat("c", 40), Match: true, Valid: true}}}, nil
+	}
+	pol := `{"creator":"` + cnpub + `,\n ` + onpub + `","need":2,"app":"persona","tag":"v0.1.2","files":{"x":"` + h + `"}}`
+	w = e.do(http.MethodPost, "/api/verify-release", pol, nil)
+	pv = policyView{}
+	_ = json.Unmarshal(w.Body.Bytes(), &pv)
+	if w.Code != http.StatusOK || len(asked) != 2 || asked[1] != other.PublicKey || pv.OK || pv.Need != 2 || len(pv.Creators) != 2 || len(pv.Signers) != 1 || len(pv.Problems) == 0 {
+		t.Fatalf("policy: %d %+v asked %v", w.Code, pv, asked)
 	}
 
 	bad := []string{
@@ -369,10 +391,13 @@ func TestVerifyRelease(t *testing.T) {
 		`{"creator":"` + cnpub + `","app":"a","tag":"t","files":{}}`,
 		`{"creator":"` + cnpub + `","app":"a","tag":"t","files":{"x":"` + strings.ToUpper(h) + `"}}`,
 		`{"creator":"` + cnpub + `","app":"a","tag":"t","files":{"":"` + h + `"}}`,
+		`{"creator":"` + cnpub + ` ` + cnpub + `","app":"a","tag":"t","files":{"x":"` + h + `"}}`,
+		`{"creator":"` + cnpub + `","need":-1,"app":"a","tag":"t","files":{"x":"` + h + `"}}`,
+		`{"creator":" ","app":"a","tag":"t","files":{"x":"` + h + `"}}`,
 	}
 	for _, b := range bad {
-		got.creator = ""
-		if w := e.do(http.MethodPost, "/api/verify-release", b, nil); w.Code != http.StatusBadRequest || got.creator != "" {
+		asked = nil
+		if w := e.do(http.MethodPost, "/api/verify-release", b, nil); w.Code != http.StatusBadRequest || len(asked) != 0 {
 			t.Errorf("accepted %s: %d", b, w.Code)
 		}
 	}

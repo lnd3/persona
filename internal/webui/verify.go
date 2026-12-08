@@ -8,7 +8,9 @@ import (
 	"context"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip19"
@@ -46,14 +48,31 @@ const maxVerifyFiles = 64
 
 var hashRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+// maxCreators bounds how many creators one check may name.
+const maxCreators = 8
+
 type verifyReq struct {
-	Creator string            `json:"creator"`
+	// Creator is one npub, or several separated by spaces, commas or
+	// new lines: every one must have signed (the reader's policy, D003).
+	Creator string `json:"creator"`
+	// Need is how many different keys must have signed; 0 means 1.
+	Need    int               `json:"need"`
 	App     string            `json:"app"`
 	Tag     string            `json:"tag"`
 	Files   map[string]string `json:"files"`
 }
 
-// verifyView is the report with keys as npubs, for the page.
+// policyView is the verdict over every creator named, for the page.
+type policyView struct {
+	OK         bool         `json:"ok"`
+	Need       int          `json:"need"`
+	Signers    []string     `json:"signers"`
+	Problems   []string     `json:"problems"`
+	Creators   []verifyView `json:"creators"`
+	LimitNotes []string     `json:"limits"`
+}
+
+// verifyView is one creator's report with keys as npubs, for the page.
 type verifyView struct {
 	OK         bool              `json:"ok"`
 	App        string            `json:"app"`
@@ -68,7 +87,6 @@ type verifyView struct {
 	Problems   []string          `json:"problems"`
 	Notes      []string          `json:"notes"`
 	Files      map[string]string `json:"files"`
-	LimitNotes []string          `json:"limits"`
 }
 
 type rebuildView struct {
@@ -103,9 +121,25 @@ func (s *Server) handleVerifyRelease(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad request")
 		return
 	}
-	creator, ok := publicKey(req.Creator)
-	if !ok {
-		fail(w, http.StatusBadRequest, "The creator must be an npub (or 64-character hex key).")
+	var creators []string
+	for _, f := range strings.FieldsFunc(req.Creator, func(r rune) bool { return r == ',' || unicode.IsSpace(r) }) {
+		k, ok := publicKey(f)
+		if !ok {
+			fail(w, http.StatusBadRequest, "Each creator must be an npub (or 64-character hex key).")
+			return
+		}
+		if slices.Contains(creators, k) {
+			fail(w, http.StatusBadRequest, "A creator is named twice.")
+			return
+		}
+		creators = append(creators, k)
+	}
+	if len(creators) == 0 || len(creators) > maxCreators {
+		fail(w, http.StatusBadRequest, "Name between 1 and 8 creators.")
+		return
+	}
+	if req.Need < 0 || req.Need > 16 {
+		fail(w, http.StatusBadRequest, "Different keys needed: between 1 and 16.")
 		return
 	}
 	req.App, req.Tag = strings.TrimSpace(req.App), strings.TrimSpace(req.Tag)
@@ -125,14 +159,33 @@ func (s *Server) handleVerifyRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*s.cfg.Timeout)
 	defer cancel()
-	rep, err := s.cfg.Verify(ctx, creator, req.App, req.Tag, req.Files)
-	if err != nil {
-		fail(w, http.StatusBadGateway, "Couldn't check: "+err.Error())
-		return
+	var reps []release.Report
+	for _, c := range creators {
+		rep, err := s.cfg.Verify(ctx, c, req.App, req.Tag, req.Files)
+		if err != nil {
+			fail(w, http.StatusBadGateway, "Couldn't check: "+err.Error())
+			return
+		}
+		reps = append(reps, rep)
 	}
+	verdict := release.Judge(reps, req.Need)
+	pv := policyView{OK: verdict.OK, Need: verdict.Need, Signers: []string{}, Problems: verdict.Problems, LimitNotes: VerifyLimits}
+	if pv.Problems == nil {
+		pv.Problems = []string{}
+	}
+	for _, k := range verdict.Signers {
+		pv.Signers = append(pv.Signers, npub(k))
+	}
+	for i, rep := range reps {
+		pv.Creators = append(pv.Creators, creatorView(creators[i], rep))
+	}
+	writeJSON(w, http.StatusOK, pv)
+}
+
+func creatorView(creator string, rep release.Report) verifyView {
 	v := verifyView{OK: rep.OK, App: rep.App, Tag: rep.Tag, Creator: npub(creator), KeyState: string(rep.Chain.State),
-		FileCount: len(rep.Files), Signed: rep.Signed, Rebuilds: []rebuildView{}, Agreeing: rep.Agreeing(),
-		Problems: rep.Problems, Notes: rep.Notes, Files: rep.Files, LimitNotes: VerifyLimits}
+		FileCount: len(rep.Files), Signed: slices.Clone(rep.Signed), Rebuilds: []rebuildView{}, Agreeing: rep.Agreeing(),
+		Problems: rep.Problems, Notes: rep.Notes, Files: rep.Files}
 	if rep.Chain.Current != "" && rep.Chain.Current != creator {
 		v.MovedTo = npub(rep.Chain.Current)
 	}
@@ -148,5 +201,8 @@ func (s *Server) handleVerifyRelease(w http.ResponseWriter, r *http.Request) {
 	if v.Notes == nil {
 		v.Notes = []string{}
 	}
-	writeJSON(w, http.StatusOK, v)
+	if v.Signed == nil {
+		v.Signed = []release.Signed{}
+	}
+	return v
 }

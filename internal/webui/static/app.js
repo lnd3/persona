@@ -46,6 +46,26 @@ function button(text, fn, cls) {
 
 function on(id, ev, fn) { $(id).addEventListener(ev, fn); }
 
+// needsKey marks a button whose action label's key must sign: it shows as
+// unavailable while that key is locked (the app refuses it then anyway).
+function needsKey(b, label) {
+  b.dataset.signs = label;
+  lockState(b);
+  return b;
+}
+
+function lockState(b) {
+  const label = b.dataset.signs;
+  const k = state && state.keys.find((k) => k.label === label);
+  const open = !!(k && k.unlocked);
+  b.disabled = !open;
+  b.title = open ? "" : "Unlock " + label + " first: it signs this";
+}
+
+function applyLocks() {
+  document.querySelectorAll("button[data-signs]").forEach(lockState);
+}
+
 function ago(iso) {
   const s = Math.round((Date.now() - Date.parse(iso)) / 1000);
   if (s < 90) return "just now";
@@ -121,6 +141,7 @@ function render(st) {
     renderSites();
   }
   lastActing = st.acting;
+  applyLocks();
 }
 
 function renderKeyCard(st) {
@@ -250,7 +271,7 @@ function renderTree() {
     const sub = subtree(k, children, new Set([k.label]), 1);
     if (k.role === "identity") {
       const add = li();
-      add.append(button("Utility key under " + k.label, () => openNewKey("utility", k.label), "add-under"));
+      add.append(needsKey(button("Utility key under " + k.label, () => openNewKey("utility", k.label), "add-under"), k.label));
       sub.append(add);
     }
     if (sub.children.length) item.append(sub);
@@ -368,16 +389,16 @@ function grantRow(g, parent) {
   if (g.stamping && !g.withdrawn && !g.expired) st.append(span("timestamp confirms in a few hours", "sub"));
   const acts = el("td", null, "actions");
   if (g.can_withdraw) {
-    acts.append(button("Withdraw", () => grantAction("/api/grant/withdraw", { id: g.id },
+    acts.append(needsKey(button("Withdraw", () => grantAction("/api/grant/withdraw", { id: g.id },
       "Withdraw " + from + "'s grant to " + to + ", signed as " + state.acting + "?\n\nAnything signed under it after " +
-      "the withdrawal stops counting" + (g.depth > 1 ? " on this branch." : "."), "danger small")));
+      "the withdrawal stops counting" + (g.depth > 1 ? " on this branch." : ".")), "danger small"), state.acting));
     const live = g.capabilities.filter((_, i) => !g.partly[i]);
     if (live.length > 1) {
       const one = el("details", null, "one");
       one.append(el("summary", "Withdraw one"));
-      g.capabilities.forEach((c, i) => g.partly[i] || one.append(button(c, () =>
+      g.capabilities.forEach((c, i) => g.partly[i] || one.append(needsKey(button(c, () =>
         grantAction("/api/grant/withdraw", { id: g.id, can: [capText(g.caps[i])] },
-          "Withdraw only “" + c + "”, signed as " + state.acting + "?"), "quiet small")));
+          "Withdraw only “" + c + "”, signed as " + state.acting + "?"), "quiet small"), state.acting)));
       acts.append(one);
     }
   }
@@ -396,12 +417,12 @@ function heldItem(g) {
   fill(caps, g.capabilities.map((c, i) => g.partly[i] ? li("withdrawn: " + c, "muted") : li("may: " + c)));
   const acts = el("div", null, "row");
   if (g.can_accept) {
-    acts.append(button("Accept as " + state.acting, () => grantAction("/api/grant/accept", { id: g.id },
-      "Accept this grant, signed as " + state.acting + "? It then acts for " + from + " within it.")));
+    acts.append(needsKey(button("Accept as " + state.acting, () => grantAction("/api/grant/accept", { id: g.id },
+      "Accept this grant, signed as " + state.acting + "? It then acts for " + from + " within it.")), state.acting));
   }
   if (g.can_withdraw && g.to === state.npub) {
-    acts.append(button("Give up", () => grantAction("/api/grant/withdraw", { id: g.id },
-      "Give up this grant, signed as " + state.acting + "? It won't act for " + from + " under it any more."), "danger small"));
+    acts.append(needsKey(button("Give up", () => grantAction("/api/grant/withdraw", { id: g.id },
+      "Give up this grant, signed as " + state.acting + "? It won't act for " + from + " under it any more."), "danger small"), state.acting));
   }
   item.append(head, meta, caps, acts);
   if (g.next && g.next.length) {
@@ -698,6 +719,9 @@ document.querySelectorAll("a.back").forEach((a) => a.addEventListener("click", (
 
 on("unlock-form", "submit", async (ev) => {
   ev.preventDefault();
+  const btn = $("unlock-form").querySelector("button");
+  btn.disabled = true;
+  btn.textContent = "Unlocking…";
   try {
     render(await api("/api/unlock", { passphrase: $("unlock-pass").value }));
     showError("");
@@ -705,6 +729,8 @@ on("unlock-form", "submit", async (ev) => {
     refreshGrants();
     refreshTree();
   } catch (e) { showError(e.message); }
+  btn.disabled = false;
+  btn.textContent = "Unlock";
   $("unlock-pass").value = "";
 });
 

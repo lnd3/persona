@@ -95,17 +95,19 @@
   <p><a href="/">&larr; back to persona</a></p>
   <h1>Test your Nostr signer, for real</h1>
   <p class="lead">
-    This page talks to <code>window.nostr</code> — the same standard
-    interface (<a href="https://github.com/nostr-protocol/nips/blob/master/07.md">NIP-07</a>)
-    any Nostr web client uses. Nothing here is a simulation: if you've
-    got a NIP-07 signer extension loaded, the buttons below trigger its
-    real approval popup, and the signature you get back is checked
-    right in this page, independently, with no server round trip.
+    Connect the persona app (through
+    <a href="https://github.com/nostr-protocol/nips/blob/master/46.md">NIP-46</a>
+    remote signing) or use a
+    <a href="https://github.com/nostr-protocol/nips/blob/master/07.md">NIP-07</a>
+    signer extension — the same standards any Nostr web client uses.
+    Nothing here is a simulation: the buttons below ask your real signer,
+    and the signature you get back is checked right in this page,
+    independently, with no server round trip.
   </p>
 
-  <div class="card" id="check-card">
-    <h2>1. Signer check</h2>
-    <p id="check-status">Checking for <code>window.nostr</code>…</p>
+  <div class="card" id="signer-card">
+    <h2>1. Who signs</h2>
+    <div id="signer"><p>Loading…</p></div>
   </div>
 
   <div class="card">
@@ -120,22 +122,21 @@
     <p>Builds a real, unsigned Nostr event and asks your signer to
     sign it. The signature is then verified independently, in this
     page's own JavaScript — not assumed valid just because the
-    extension returned something.</p>
+    signer returned something.</p>
     <button class="btn" id="btn-sign">Sign a test note</button>
     <div id="sign-result"></div>
   </div>
 
   <footer>
-    persona's own browser extension is discontinued; the persona app will
-    sign for websites through NIP-46 instead (planned). Nothing you sign here is published
+    Nothing you sign here is published
     anywhere; this page only reads the result back to show you.
   </footer>
 </div>
 
 <script type="module">
   import { verifyEvent } from "https://esm.sh/nostr-tools@2.25.2/pure";
+  import { mountSigner, getSigner, waitingText, onSignerChange } from "/signer.js";
 
-  const checkStatus = document.getElementById("check-status");
   const btnPubkey = document.getElementById("btn-pubkey");
   const btnSign = document.getElementById("btn-sign");
   const pubkeyResult = document.getElementById("pubkey-result");
@@ -145,18 +146,15 @@
     el.innerHTML = `<p class="status ${cls}">${text}</p>`;
   }
 
-  if (window.nostr && typeof window.nostr.getPublicKey === "function") {
-    checkStatus.innerHTML = `<span class="status ok">✓ window.nostr is present — a signer extension is active.</span>`;
-  } else {
-    checkStatus.innerHTML = `<span class="status warn">✗ No window.nostr found. Load a NIP-07 signer extension first, then reload this page.</span>`;
-    btnPubkey.disabled = true;
-    btnSign.disabled = true;
-  }
+  const ready = (s) => { btnPubkey.disabled = !s; btnSign.disabled = !s; };
+  ready(null);
+  onSignerChange(ready);
+  mountSigner(document.getElementById("signer"));
 
   btnPubkey.addEventListener("click", async () => {
     pubkeyResult.innerHTML = "";
     try {
-      const pubkey = await window.nostr.getPublicKey();
+      const pubkey = await getSigner().getPublicKey();
       setStatus(pubkeyResult, `Public key: <code>${pubkey}</code>`, "ok");
     } catch (err) {
       setStatus(pubkeyResult, `Request denied or failed: ${err.message ?? err}`, "err");
@@ -172,7 +170,9 @@
       content: `Signed live from solemn.network's try-signer page at ${new Date().toISOString()}.`,
     };
     try {
-      const signed = await window.nostr.signEvent(template);
+      const signer = getSigner();
+      setStatus(signResult, waitingText(), "warn");
+      const signed = await signer.sign(template);
       const valid = verifyEvent(signed);
       signResult.innerHTML = `
         <p class="status ${valid ? "ok" : "err"}">${valid ? "✓ Signature verified independently in this page." : "✗ Signature failed independent verification — this should never happen."}</p>

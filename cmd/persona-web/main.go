@@ -82,6 +82,19 @@ func main() {
 	// generation/delivery can't).
 	servePage("/recovery", "recovery.html")
 
+	// The signer module /attest, /recovery and /try-signer share (the
+	// persona app over NIP-46, or a NIP-07 extension). A script, not a
+	// page: no wisp view.
+	signerJS := filepath.Join(siteDir, "signer.js")
+	mux.HandleFunc("/signer.js", func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/signer.js" {
+			http.NotFound(rw, r)
+			return
+		}
+		rw.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		http.ServeFile(rw, r, signerJS)
+	})
+
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           mux,

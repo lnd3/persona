@@ -100,8 +100,7 @@ mainnet-ready until it clears independent review. See the
 Requires Go 1.26.9 or newer; persona has no cgo.
 
 Since v0.1.6 persona makes keys through
-[seedmix](https://github.com/lnd3/seedmix), which isn't public yet, so
-building from source needs access to it for now.
+[seedmix](https://github.com/lnd3/seedmix).
 
 ```sh
 go test ./...

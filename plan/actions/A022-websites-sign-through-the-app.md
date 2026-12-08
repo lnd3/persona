@@ -51,8 +51,8 @@ parties talking.
       acting when it was made
 - [x] Test against a real NIP-46 client library in a real browser
       (nostr-tools 2.26 BunkerSigner in Chromium, local relay)
-- [ ] The app's own release with this (v0.1.6)
-- [ ] solemn.network's pages accept a NIP-46 connection next to NIP-07
+- [x] The app's own release with this (v0.1.6; v0.1.7 is the one on hearth)
+- [x] solemn.network's pages accept a NIP-46 connection next to NIP-07
 - [ ] "Open in persona" for `/attest` and `/recovery`: probably not
       needed once those pages speak NIP-46 (the app then signs their
       steps); the user to decide
@@ -98,3 +98,25 @@ NIP-46 plus "open in the app". Cleanup shipped first.
   `<b>` shows as text. No page errors.
 - **The limit:** the app must be running, online and (to sign)
   unlocked; it still locks after 5 idle minutes.
+
+2026-12-08 — solemn.network's pages sign through the app.
+- **How:** `site/signer.js`, one module /attest, /recovery and
+  /try-signer share, mounted as a "Who signs" card. "Connect the
+  persona app" shows a nostrconnect:// code (relays nos.lol and
+  relay.primal.net) to paste into the app's Websites view; "Other ways
+  to sign" takes a bunker:// address from the app, or a NIP-07
+  extension if one is loaded. The app connection (a transport key for
+  this channel only, not the user's key) is kept in localStorage so it
+  carries across the pages and reloads; Disconnect forgets it.
+  persona-web serves `/signer.js` (no wisp view, it isn't a page).
+- **Tested** in Chromium, the site served locally by persona-web,
+  against the running app: nostrconnect over the public relays
+  (connect, get_public_key, a note signed after "Sign once" and
+  verified in the page); the connection restored on /attest after
+  navigating, and a rejected kind 3300 reaching the page as an error;
+  Disconnect clears it; bunker:// through the app's relay, kept across
+  a reload, signs. No page errors (only the site's missing favicon); no
+  overflow on a 390 px phone. relay.damus.io answered 503 during the
+  first run, so it was swapped for relay.primal.net.
+- **"Open in persona":** not built; these pages now get the app's
+  signature directly. Left for the user to confirm.

@@ -116,13 +116,18 @@
     rating, a concrete claim. This builds a real
     <a href="https://github.com/nostr-protocol/nips/blob/master/01.md">NIP-01</a>
     event (<code>kind 3300</code>, persona's own attestation shape),
-    signs it with <code>window.nostr</code> (any NIP-07 signer;
+    signs it with the persona app (or any NIP-07 signer extension;
     <a href="/try-signer">test yours</a>), and
     publishes it to real public relays. There's no separate "send
     this to them" step — publishing to a relay <em>is</em> the
     delivery; anyone can look it up by querying for events tagging
     that pubkey, same as the lookup below does.
   </p>
+
+  <div class="card" id="signer-card">
+    <h2>Who signs</h2>
+    <div id="signer"><p>Loading…</p></div>
+  </div>
 
   <div class="card">
     <h2>Make an attestation</h2>
@@ -156,8 +161,8 @@
   <footer>
     This page doesn't compute or show <em>trust</em> — only persona's
     own code decides how much any one claim should matter, and that's
-    always relative to whoever's asking, never a global score. No
-    extension? <a href="/try-signer">check you have one loaded</a>
+    always relative to whoever's asking, never a global score. Not sure
+    your signer works? <a href="/try-signer">test it</a>
     first.
   </footer>
 </div>
@@ -165,6 +170,9 @@
 <script type="module">
   import { SimplePool } from "https://esm.sh/nostr-tools@2.25.2/pool";
   import { nip19 } from "https://esm.sh/nostr-tools@2.25.2";
+  import { mountSigner, getSigner, waitingText } from "/signer.js";
+
+  mountSigner(document.getElementById("signer"));
 
   const RELAYS = ["wss://nos.lol", "wss://relay.damus.io"];
   const KIND = 3300;
@@ -193,7 +201,7 @@
     const resultBox = document.getElementById("attest-result");
     resultBox.innerHTML = "";
     try {
-      if (!window.nostr) throw new Error("No NIP-07 signer found. Load a NIP-07 signer extension first.");
+      const signer = getSigner();
 
       const subjectPubkey = resolvePubkey(document.getElementById("subject").value);
       const claimType = document.getElementById("claim-type").value.trim();
@@ -213,8 +221,8 @@
         content: summary,
       };
 
-      setStatus(resultBox, "Waiting for your signer's approval…", "warn");
-      const signed = await window.nostr.signEvent(template);
+      setStatus(resultBox, waitingText(), "warn");
+      const signed = await signer.sign(template);
 
       setStatus(resultBox, "Publishing to real relays…", "warn");
       const settled = await Promise.allSettled(pool.publish(RELAYS, signed));

@@ -114,15 +114,20 @@
   <h1>Recovery</h1>
   <p class="lead">
     Designating guardians and vouching for a recovery attempt are both
-    just signed events — the same real
-    <code>window.nostr</code>/NIP-07 flow as <a href="/attest">attesting</a>.
+    just signed events — signed the same way as <a href="/attest">attesting</a>,
+    by the persona app or a NIP-07 signer extension.
     This page covers that half only. The other half — actually
     splitting your key into guardian shares and delivering them — has
     to happen inside the persona app, never a web page, since
-    that needs your raw private key, which NIP-07 never exposes here.
+    that needs your raw private key, which a web page never gets.
     See <a href="https://github.com/lnd3/persona/blob/main/plan/actions/A018-recovery-extension-integration.md">A018</a>
     for why, and what's not built yet.
   </p>
+
+  <div class="card" id="signer-card">
+    <h2>Who signs</h2>
+    <div id="signer"><p>Loading…</p></div>
+  </div>
 
   <div class="card">
     <h2>1. Designate guardians</h2>
@@ -177,15 +182,18 @@
   </div>
 
   <footer>
-    No signer loaded? <a href="/try-signer">check you have one first</a>.
-    This page never sees your private key — only
-    <code>window.nostr</code> does, inside your own extension.
+    Not sure your signer works? <a href="/try-signer">test it first</a>.
+    This page never sees your private key — only the persona app (or
+    your signer extension) does.
   </footer>
 </div>
 
 <script type="module">
   import { SimplePool } from "https://esm.sh/nostr-tools@2.25.2/pool";
   import { nip19 } from "https://esm.sh/nostr-tools@2.25.2";
+  import { mountSigner, getSigner, waitingText } from "/signer.js";
+
+  mountSigner(document.getElementById("signer"));
 
   const RELAYS = ["wss://nos.lol", "wss://relay.primal.net"];
   const ATTESTATION_KIND = 3300;
@@ -218,10 +226,10 @@
   }
 
   async function signAndPublish(tags, content, resultBox, label) {
-    if (!window.nostr) throw new Error("No NIP-07 signer found. Load a NIP-07 signer extension first.");
+    const signer = getSigner();
     const template = { kind: ATTESTATION_KIND, created_at: Math.floor(Date.now() / 1000), tags, content };
-    setStatus(resultBox, `Waiting for your signer's approval for ${label}…`, "warn");
-    const signed = await window.nostr.signEvent(template);
+    setStatus(resultBox, `${waitingText().replace(/…$/, "")} (${label})…`, "warn");
+    const signed = await signer.sign(template);
     setStatus(resultBox, `Publishing ${label}…`, "warn");
     // A fresh pool per publish, not the shared module-level one -- this
     // page (unlike /attest) can publish multiple times in one session

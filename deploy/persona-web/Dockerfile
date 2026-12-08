@@ -22,11 +22,13 @@
 FROM --platform=$BUILDPLATFORM golang:1.26 AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src
+# vendor/ is made by deploy.sh from the dev machine's module cache:
+# seedmix is private, so the container can't download it.
 COPY go.mod go.sum ./
-RUN go mod download
+COPY vendor ./vendor
 COPY cmd ./cmd
 COPY internal ./internal
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/persona-web ./cmd/persona-web
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=vendor -trimpath -ldflags="-s -w" -o /out/persona-web ./cmd/persona-web
 
 # persona-web dials OUT to wisp's ingest endpoint over real HTTPS, so
 # (outside dev runs with WISP_ENDPOINT unset, where the hook is a

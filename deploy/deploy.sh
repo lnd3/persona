@@ -126,6 +126,10 @@ docker info >/dev/null 2>&1 || {
 	echo "ERROR: no local Docker daemon — the image is built on this machine, not the server." >&2
 	exit 1
 }
+# Modules are vendored here, from this machine's module cache, because
+# seedmix (github.com/lnd3/seedmix) is private: a `go mod download`
+# inside the build container can't fetch it.
+(cd "$STAGING" && go mod vendor)
 IMAGE="persona-web:$GIT_REV"
 echo "==> Building $IMAGE for $PLATFORM (locally)..."
 docker build -q --platform "$PLATFORM" -f "$STAGING/deploy/persona-web/Dockerfile" -t "$IMAGE" "$STAGING" >/dev/null

@@ -109,6 +109,11 @@ go test ./...
 go build ./cmd/persona
 ```
 
+A build like this (no release version) keeps its keys in
+`<config dir>/persona-dev/` and runs its app on port 8098, so it never
+touches an installed persona's keys or collides with its app. Point it
+elsewhere with `PERSONA_KEYSTORE` or `--keystore`.
+
 Release archives come from `build/build.sh`, which refuses anything but
 a clean tree at a `vX.Y.Z` tag (or use `--snapshot`). The builds are
 reproducible: the same tagged commit rebuilds to the same bytes with

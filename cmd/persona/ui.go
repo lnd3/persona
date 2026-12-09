@@ -45,6 +45,16 @@ notifies you if someone else made one.
 // cindertunnel's UI and 8095 notevault's.
 const defaultUIAddr = "127.0.0.1:8097"
 
+// devUIAddr is a development build's, so it runs beside an installed app.
+const devUIAddr = "127.0.0.1:8098"
+
+func (a *app) uiAddr() string {
+	if a.dev {
+		return devUIAddr
+	}
+	return defaultUIAddr
+}
+
 type inUse struct{ addr string }
 
 func (e inUse) Error() string {
@@ -93,19 +103,19 @@ func (a *app) launch(tray bool) error {
 			fmt.Fprintln(a.stdout, "persona is already running.")
 			return nil
 		}
-		return a.runUI(&c, defaultUIAddr, false, true, time.Hour)
+		return a.runUI(&c, a.uiAddr(), false, true, time.Hour)
 	}
 	if err := a.openUI(&c); !errors.Is(err, webui.ErrNotRunning) {
 		return err
 	}
 	fmt.Fprintln(a.stdout, "Starting persona (`persona help` lists the commands).")
-	return a.runUI(&c, defaultUIAddr, true, true, time.Hour)
+	return a.runUI(&c, a.uiAddr(), true, true, time.Hour)
 }
 
 func (a *app) cmdUI(args []string) error {
 	var c common
 	fs := a.flags("ui", &c)
-	addr := fs.String("addr", defaultUIAddr, "loopback address to listen on")
+	addr := fs.String("addr", a.uiAddr(), "loopback address to listen on")
 	noTray := fs.Bool("no-tray", false, "don't show a tray icon")
 	noBrowser := fs.Bool("no-browser", false, "don't open the browser; print the link")
 	every := fs.Duration("watch-every", time.Hour, "how often to check for revocation claims")
@@ -232,13 +242,11 @@ func (a *app) runUI(c *common, addr string, openBrowser, useTray bool, every tim
 		return err
 	}
 	// v0.1.4 registered a browser extension host (A020, discontinued);
-	// take it out again. Nothing depends on this succeeding.
-	if removed, err := bridge.Unregister(); err != nil {
-		log.Printf("removing the old browser extension host: %v", err)
-	} else {
-		for _, r := range removed {
-			log.Printf("removed the old browser extension host: %s", r)
-		}
+	// take it out again. Nothing depends on this succeeding. Not from a
+	// development build: that would reach into the browsers' folders,
+	// outside its own.
+	if !a.dev {
+		a.unregisterOldHost()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -317,5 +325,16 @@ func (a *app) runUI(c *common, addr string, openBrowser, useTray bool, every tim
 		}
 		shutdown()
 		return err
+	}
+}
+
+func (a *app) unregisterOldHost() {
+	removed, err := bridge.Unregister()
+	if err != nil {
+		log.Printf("removing the old browser extension host: %v", err)
+		return
+	}
+	for _, r := range removed {
+		log.Printf("removed the old browser extension host: %s", r)
 	}
 }

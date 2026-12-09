@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -51,7 +52,8 @@ Usage:
 
 Common flags (after the subcommand):
   --as LABEL|NPUB         the key to act as (default: main; see persona keys)
-  --keystore PATH         keystore file (default: $PERSONA_KEYSTORE or <config dir>/persona/keystore.age)
+  --keystore PATH         keystore file (default: $PERSONA_KEYSTORE or <config dir>/persona/keystore.age;
+                          a development build uses <config dir>/persona-dev/ and port 8098 instead)
   --passphrase-file PATH  read the passphrase from a file instead of prompting
   --relay URL             relay to use; repeatable (default: wss://nos.lol)
 
@@ -68,7 +70,8 @@ func main() {
 	a := &app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr,
 		stdinIsTerminal: term.IsTerminal(int(os.Stdin.Fd())),
 		readPassword:    func() ([]byte, error) { return term.ReadPassword(int(os.Stdin.Fd())) },
-		getenv:          os.Getenv, workFactor: keystore.DefaultWorkFactor}
+		getenv:          os.Getenv, workFactor: keystore.DefaultWorkFactor,
+		dev: version == "dev"}
 	if err := a.run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "persona:", err)
 		if len(os.Args) == 1 || (len(os.Args) == 2 && os.Args[1] == "--tray") {
@@ -87,6 +90,10 @@ type app struct {
 	readPassword    func() ([]byte, error)
 	getenv          func(string) string
 	workFactor      int
+	// dev is a build without a release version: it keeps its keys in
+	// persona-dev/ and its app on devUIAddr unless told otherwise.
+	dev       bool
+	devNotice sync.Once
 	// mix makes a new key from the user's randomness (mixkey.go); tests
 	// swap it. openTTY opens the terminal to type into when stdin isn't one.
 	mix     func(purpose, why string) (identity.Persona, error)
@@ -229,6 +236,15 @@ func (a *app) store(c *common) (keystore.FileStore, error) {
 func (a *app) mainPath() (string, error) {
 	if p := a.getenv("PERSONA_KEYSTORE"); p != "" {
 		return p, nil
+	}
+	if a.dev {
+		p, err := keystore.DevPath()
+		if err == nil {
+			a.devNotice.Do(func() {
+				fmt.Fprintf(a.stderr, "persona: development build: keys in %s (set PERSONA_KEYSTORE or --keystore for others)\n", filepath.Dir(p))
+			})
+		}
+		return p, err
 	}
 	return keystore.DefaultPath()
 }

@@ -116,6 +116,17 @@ func DefaultPath() (string, error) {
 	return filepath.Join(dir, "persona", "keystore.age"), nil
 }
 
+// DevPath is a development build's default instead:
+// <user config dir>/persona-dev/keystore.age, so a build run by hand
+// never touches the real keys unless pointed at them.
+func DevPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "persona-dev", "keystore.age"), nil
+}
+
 func (f FileStore) Exists() bool {
 	_, err := os.Stat(f.Path)
 	return err == nil

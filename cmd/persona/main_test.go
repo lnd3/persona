@@ -15,6 +15,7 @@ import (
 
 	"github.com/lnd3/persona/internal/buildattest"
 	"github.com/lnd3/persona/internal/identity"
+	"github.com/lnd3/persona/internal/keystore"
 	"github.com/lnd3/persona/internal/relays"
 	"github.com/lnd3/persona/internal/release"
 )
@@ -255,3 +256,46 @@ func TestRelayRoundTrip(t *testing.T) {
 }
 
 func jsonString(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+// A development build keeps its keys in persona-dev/ and its app on
+// another port, says so once, and still goes where it's pointed.
+func TestDevBuildDefaults(t *testing.T) {
+	cfg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfg)
+	t.Setenv("HOME", cfg) // os.UserConfigDir on macOS
+	var errb bytes.Buffer
+	env := map[string]string{}
+	a := &app{stderr: &errb, getenv: func(k string) string { return env[k] }, dev: true}
+
+	real, err := keystore.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := a.mainPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p == real || filepath.Base(filepath.Dir(p)) != "persona-dev" {
+		t.Fatalf("dev keystore %s; want it under persona-dev, not %s", p, real)
+	}
+	a.mainPath()
+	if n := strings.Count(errb.String(), "development build"); n != 1 {
+		t.Fatalf("notice printed %d times: %q", n, errb.String())
+	}
+	if a.uiAddr() == defaultUIAddr {
+		t.Fatal("dev app on the installed app's port")
+	}
+
+	env["PERSONA_KEYSTORE"] = "/somewhere/keystore.age"
+	if p, _ := a.mainPath(); p != "/somewhere/keystore.age" {
+		t.Fatalf("PERSONA_KEYSTORE ignored: %s", p)
+	}
+
+	rel := &app{stderr: &errb, getenv: func(string) string { return "" }}
+	if p, _ := rel.mainPath(); p != real {
+		t.Fatalf("release keystore %s, want %s", p, real)
+	}
+	if rel.uiAddr() != defaultUIAddr {
+		t.Fatal("release app moved port")
+	}
+}

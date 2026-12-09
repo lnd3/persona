@@ -104,7 +104,14 @@ git archive "$BRANCH" | tar -x -C "$STAGING"
 # envsubst, same convention EphemNet's own deploy.sh already uses, so
 # a real "$" anywhere else in the page is never at risk).
 export PERSONA_BUILD_INFO="build ${GIT_REV} · ${BUILD_TIME}"
-BUILD_INFO_VARS='${PERSONA_BUILD_INFO}'
+# The status table's app version: the latest release tag behind HEAD
+# (releases are cut by tagging; hearth-cinderapps publishes the tag).
+PERSONA_RELEASE="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD)" || {
+	echo "ERROR: no release tag (vX.Y.Z) behind HEAD" >&2
+	exit 1
+}
+export PERSONA_RELEASE
+BUILD_INFO_VARS='${PERSONA_BUILD_INFO} ${PERSONA_RELEASE}'
 envsubst "$BUILD_INFO_VARS" <"$STAGING/site/index.html" >"$STAGING/site/index.html.tmp" && mv "$STAGING/site/index.html.tmp" "$STAGING/site/index.html"
 
 # Build the persona-web image HERE, from the packaged snapshot, and

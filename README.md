@@ -48,6 +48,8 @@ Builds cover nine platforms: Linux (amd64, arm64, arm, 386), macOS
 ## What the app does
 
 Everything in the app is also a command; `persona help` lists them all.
+For step-by-step setups (a publisher identity with build keys,
+connecting a website, linking a domain) see [docs/how-to.md](docs/how-to.md).
 
 - **Your key:** `init`, `whoami`, `sign`, `publish`, `verify` — create
   or import a key and sign, publish and check Nostr events.
@@ -85,7 +87,7 @@ the risk of a tampered download; it doesn't remove it.
 
 ## Status
 
-The current release is **v0.1.7**. Identity, relative trust, recovery,
+The current release is **v0.1.8**. Identity, relative trust, recovery,
 revocation, payment (L402) and the desktop app are built and tested.
 The app holds several identities and utility keys, gives and checks
 grants between them, and signs for websites through NIP-46 remote

@@ -13,7 +13,7 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/godbus/dbus/v5 v5.1.0
 	github.com/lnd3/seedmix v0.1.0
-	github.com/lnd3/wisp v0.0.0-20261001145431-bbb773f0d77d
+	github.com/lnd3/wisp v0.0.0-20261001145431-97a5e8b1db19
 	github.com/nbd-wtf/go-nostr v0.52.3
 	github.com/nbd-wtf/opentimestamps v0.4.0
 	golang.org/x/sys v0.50.0

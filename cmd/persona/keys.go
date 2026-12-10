@@ -5,9 +5,12 @@ package main
 // --as LABEL|NPUB; without it, the main key is used as before.
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"text/tabwriter"
 
 	"github.com/lnd3/persona/internal/identity"
@@ -20,11 +23,14 @@ Several keys (identities, and utility keys made to hold grants):
   persona keys list [--json]         the keys on this machine
   persona keys new LABEL [--utility] [--import]
                                      make (or import) another key, under its own passphrase
-  persona keys export LABEL --out FILE [--new-passphrase-file PATH]
+  persona keys export LABEL (--out FILE | --text) [--new-passphrase-file PATH | --keep-passphrase]
                                      copy a key to FILE under a new passphrase (for a
-                                     build machine, or a backup)
-  persona keys import FILE --label LABEL [--utility]
-                                     add a key exported from another machine
+                                     build machine, or a backup); --text (or --out -)
+                                     prints it as text to paste into a vault, still encrypted
+  persona keys import (FILE | -) --label LABEL [--utility]
+                                     add a key exported from another machine; - reads
+                                     pasted text from stdin (give the passphrase with
+                                     --passphrase-file unless stdin is a terminal)
 Any command takes --as LABEL|NPUB to act as that key ($PERSONA_AS works
 too); without it, persona uses the main key, as it always has.
 `
@@ -133,13 +139,21 @@ func (a *app) keysNew(args []string) error {
 func (a *app) keysExport(args []string) error {
 	var c common
 	fs := a.flags("keys export", &c)
-	out := fs.String("out", "", "file to write")
+	out := fs.String("out", "", "file to write; - prints text (as --text)")
+	text := fs.Bool("text", false, "print the export as text (armored, still encrypted) for a vault")
 	newPassFile := fs.String("new-passphrase-file", "", "read the export's passphrase from this file")
+	keep := fs.Bool("keep-passphrase", false, "encrypt the export under the key's current passphrase")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
-	if fs.NArg() != 1 || *out == "" {
-		return errors.New("usage: persona keys export LABEL --out FILE")
+	if *out == "-" {
+		*out, *text = "", true
+	}
+	if fs.NArg() != 1 || (*out == "") == !*text {
+		return errors.New("usage: persona keys export LABEL (--out FILE | --text)")
+	}
+	if *keep && *newPassFile != "" {
+		return errors.New("give --keep-passphrase or --new-passphrase-file, not both")
 	}
 	r, err := a.ring(&c)
 	if err != nil {
@@ -158,17 +172,28 @@ func (a *app) keysExport(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(a.stderr, "The export gets its own passphrase (on a build machine, from its secret store).")
-	newPass, err := a.newPassphrase(*newPassFile)
-	if err != nil {
-		return err
+	newPass := pass
+	if !*keep {
+		fmt.Fprintln(a.stderr, "The export gets its own passphrase (on a build machine, from its secret store).")
+		if newPass, err = a.newPassphrase(*newPassFile); err != nil {
+			return err
+		}
+		defer clear(newPass)
 	}
-	defer clear(newPass)
-	if err := (keystore.FileStore{Path: *out, WorkFactor: a.workFactor}).Create(newPass, rec); err != nil {
-		return err
+	if *text {
+		sealed, err := keystore.Seal(newPass, rec, a.workFactor)
+		if err != nil {
+			return err
+		}
+		fmt.Fprint(a.stdout, string(keystore.Armor(sealed)))
+		fmt.Fprintf(a.stderr, "%s printed as text, encrypted. Import it with `persona keys import - --label %s` and paste it.\n", e.Label, e.Label)
+	} else {
+		if err := (keystore.FileStore{Path: *out, WorkFactor: a.workFactor}).Create(newPass, rec); err != nil {
+			return err
+		}
+		fmt.Fprintf(a.stderr, "%s written to %s, encrypted. Import it with `persona keys import %s --label %s`.\n",
+			e.Label, *out, *out, e.Label)
 	}
-	fmt.Fprintf(a.stderr, "%s written to %s, encrypted. Import it with `persona keys import %s --label %s`.\n",
-		e.Label, *out, *out, e.Label)
 	if e.Role == keyring.Identity {
 		fmt.Fprintln(a.stderr, "This is an identity key. A build machine should get a utility key instead (D003).")
 	}
@@ -184,14 +209,31 @@ func (a *app) keysImport(args []string) error {
 		return err
 	}
 	if fs.NArg() != 1 || *label == "" {
-		return errors.New("usage: persona keys import FILE --label LABEL [--utility]")
+		return errors.New("usage: persona keys import (FILE | -) --label LABEL [--utility]")
 	}
-	pass, err := a.secret("Passphrase of the exported key: ", c.passphraseFile, false)
+	var raw []byte
+	var err error
+	fromStdin := fs.Arg(0) == "-"
+	if fromStdin {
+		if a.stdinIsTerminal {
+			fmt.Fprintln(a.stderr, "Paste the exported text, then press Enter and Ctrl-D (Ctrl-Z, Enter on Windows):")
+		}
+		raw, err = io.ReadAll(io.LimitReader(a.in(), 1<<20))
+	} else {
+		raw, err = os.ReadFile(fs.Arg(0))
+	}
+	if err != nil {
+		return err
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return errors.New("nothing to import: the text is empty")
+	}
+	pass, err := a.secret("Passphrase of the exported key: ", c.passphraseFile, fromStdin && !a.stdinIsTerminal)
 	if err != nil {
 		return err
 	}
 	defer clear(pass)
-	rec, err := keystore.FileStore{Path: fs.Arg(0)}.Unlock(pass)
+	rec, err := keystore.Open(raw, pass)
 	if err != nil {
 		return err
 	}

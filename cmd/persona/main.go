@@ -283,7 +283,7 @@ func (a *app) secret(prompt, file string, stdinBusy bool) ([]byte, error) {
 		return b, err
 	}
 	if stdinBusy {
-		return nil, errors.New("the event is on stdin, so give the passphrase with --passphrase-file")
+		return nil, errors.New("stdin is in use (for the event or the key), so give the passphrase with --passphrase-file")
 	}
 	line, err := a.in().ReadString('\n')
 	if err != nil && (err != io.EOF || line == "") {

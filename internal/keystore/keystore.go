@@ -23,9 +23,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"filippo.io/age"
+	"filippo.io/age/armor"
 
 	"github.com/lnd3/persona/internal/identity"
 )
@@ -35,8 +37,11 @@ import (
 const DefaultWorkFactor = 18
 
 // ErrWrongPassphrase means the file didn't open with the passphrase
-// given. Also returned for a damaged file; it says nothing about which.
-var ErrWrongPassphrase = errors.New("keystore: wrong passphrase or damaged file")
+// given. A file damaged in its header can read as this too.
+var ErrWrongPassphrase = errors.New("keystore: wrong passphrase")
+
+// ErrDamaged is a keystore (or pasted text) that was cut short or changed.
+var ErrDamaged = errors.New("keystore: this file or text is incomplete or changed")
 
 // ErrNotFound means no keystore exists yet.
 var ErrNotFound = errors.New("keystore: no keystore yet (run `persona init`)")
@@ -248,26 +253,76 @@ func (f FileStore) Unlock(passphrase []byte) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
+	return Open(raw, passphrase)
+}
+
+// Seal encrypts r under passphrase, as a keystore file holds it (binary
+// age). workFactor 0 means DefaultWorkFactor.
+func Seal(passphrase []byte, r Record, workFactor int) ([]byte, error) {
+	return FileStore{WorkFactor: workFactor}.encrypt(passphrase, r)
+}
+
+// Open decrypts a keystore, binary or armored as text (Armor). Pasted
+// text is forgiven its indentation, CRLF line ends and blank lines.
+func Open(raw, passphrase []byte) (Record, error) {
+	if text, ok := armored(raw); ok {
+		var err error
+		if raw, err = io.ReadAll(armor.NewReader(bytes.NewReader(text))); err != nil {
+			return Record{}, ErrDamaged
+		}
+	}
 	id, err := age.NewScryptIdentity(string(passphrase))
 	if err != nil {
 		return Record{}, err
 	}
 	r, err := age.Decrypt(bytes.NewReader(raw), id)
 	if err != nil {
-		return Record{}, ErrWrongPassphrase
+		var none *age.NoIdentityMatchError
+		if errors.As(err, &none) {
+			return Record{}, ErrWrongPassphrase
+		}
+		return Record{}, ErrDamaged
 	}
 	plain, err := io.ReadAll(r)
 	if err != nil {
-		return Record{}, ErrWrongPassphrase
+		return Record{}, ErrDamaged
 	}
 	defer clear(plain)
-	var s stored
-	if err := json.Unmarshal(plain, &s); err != nil || s.Version != 1 || s.Generation == 0 {
+	var st stored
+	if err := json.Unmarshal(plain, &st); err != nil || st.Version != 1 || st.Generation == 0 {
 		return Record{}, fmt.Errorf("keystore: unreadable contents")
 	}
-	p, err := identity.FromPrivateKey(s.PrivateKey)
-	if err != nil || p.PublicKey != s.PublicKey {
+	p, err := identity.FromPrivateKey(st.PrivateKey)
+	if err != nil || p.PublicKey != st.PublicKey {
 		return Record{}, fmt.Errorf("keystore: stored key is inconsistent")
 	}
-	return Record{Persona: p, Generation: s.Generation, Created: time.Unix(s.Created, 0).UTC()}, nil
+	return Record{Persona: p, Generation: st.Generation, Created: time.Unix(st.Created, 0).UTC()}, nil
+}
+
+// Armor turns a sealed keystore into text (-----BEGIN AGE ENCRYPTED
+// FILE-----), still encrypted, for a vault that stores text.
+func Armor(sealed []byte) []byte {
+	var buf bytes.Buffer
+	w := armor.NewWriter(&buf)
+	_, _ = w.Write(sealed)
+	_ = w.Close()
+	buf.WriteByte('\n')
+	return buf.Bytes()
+}
+
+// armored reports whether raw is armored text and, if so, returns it
+// tidied for the armor reader: lines trimmed, blank ones and CRs gone.
+func armored(raw []byte) ([]byte, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if !bytes.HasPrefix(trimmed, []byte(armor.Header)) {
+		return nil, false
+	}
+	var out bytes.Buffer
+	for _, line := range strings.Split(string(trimmed), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			out.WriteString(line)
+			out.WriteByte('\n')
+		}
+	}
+	return out.Bytes(), true
 }

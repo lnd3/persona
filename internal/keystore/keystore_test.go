@@ -141,3 +141,51 @@ func TestNewest(t *testing.T) {
 		t.Fatal("empty Newest reported ok")
 	}
 }
+
+func TestArmoredText(t *testing.T) {
+	p, err := identity.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := NewRecord(p)
+	sealed, err := Seal([]byte("export pass"), rec, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(Armor(sealed))
+	if !strings.HasPrefix(text, "-----BEGIN AGE ENCRYPTED FILE-----\n") {
+		t.Fatalf("not armored: %q", text[:40])
+	}
+	// Pasted: indented, CRLF, blank lines around.
+	pasted := "\r\n\r\n"
+	for _, l := range strings.Split(strings.TrimSpace(text), "\n") {
+		pasted += "   " + l + "  \r\n\r\n"
+	}
+	got, err := Open([]byte(pasted), []byte("export pass"))
+	if err != nil || got.Persona.PublicKey != p.PublicKey {
+		t.Fatalf("open pasted: %v", err)
+	}
+	if _, err := Open([]byte(text), []byte("wrong")); !errors.Is(err, ErrWrongPassphrase) {
+		t.Fatalf("wrong passphrase: %v", err)
+	}
+	// Cut short, or a character changed in the body.
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	short := strings.Join(append(lines[:len(lines)-2:len(lines)-2], lines[len(lines)-1]), "\n")
+	if _, err := Open([]byte(short), []byte("export pass")); !errors.Is(err, ErrDamaged) {
+		t.Fatalf("cut short: %v", err)
+	}
+	body := []byte(text)
+	i := strings.Index(text, lines[len(lines)-2]) + 2 // in the last line of the payload
+	if body[i] == 'A' {
+		body[i] = 'B'
+	} else {
+		body[i] = 'A'
+	}
+	if _, err := Open(body, []byte("export pass")); !errors.Is(err, ErrDamaged) {
+		t.Fatalf("changed: %v", err)
+	}
+	// A binary keystore still opens.
+	if got, err := Open(sealed, []byte("export pass")); err != nil || got.Persona.PublicKey != p.PublicKey {
+		t.Fatalf("binary: %v", err)
+	}
+}

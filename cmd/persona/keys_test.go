@@ -108,6 +108,34 @@ func TestKeys(t *testing.T) {
 		t.Fatal("the machine's copy opened with the desktop passphrase")
 	}
 
+	// As text for a vault: under the key's own passphrase, pasted back
+	// in (indented, CRLF) on another machine.
+	text := run("build pass\n", "keys", "export", "persona-builds", "--text", "--keep-passphrase")
+	if !strings.HasPrefix(text, "-----BEGIN AGE ENCRYPTED FILE-----") || strings.Contains(text, "nsec") {
+		t.Fatalf("text export: %q", text)
+	}
+	pasted := "\r\n  " + strings.ReplaceAll(text, "\n", "\r\n  ") + "\r\n\r\n"
+	vault := map[string]string{"PERSONA_KEYSTORE": filepath.Join(t.TempDir(), "keystore.age")}
+	bpf := writeFile(t, dir, "bpass", "build pass\n")
+	out, errOut, err = ringRun(t, vault, pasted, "keys", "import", "-", "--label", "restored", "--utility", "--passphrase-file", bpf)
+	if err != nil || strings.TrimSpace(out) != buildNpub {
+		t.Fatalf("import text: %q %v %s", out, err, errOut)
+	}
+	// Without --passphrase-file the passphrase can't also come on stdin.
+	if _, _, err := ringRun(t, vault, pasted, "keys", "import", "-", "--label", "again"); err == nil || !strings.Contains(err.Error(), "--passphrase-file") {
+		t.Fatalf("stdin both: %v", err)
+	}
+	// A damaged text says so, rather than "wrong passphrase".
+	lines := strings.Split(text, "\n")
+	cut := strings.Join(append(lines[:1:1], lines[2:]...), "\n")
+	if _, _, err := ringRun(t, vault, cut, "keys", "import", "-", "--label", "cut", "--passphrase-file", bpf); err == nil || !strings.Contains(err.Error(), "incomplete or changed") {
+		t.Fatalf("damaged: %v", err)
+	}
+	// --out - is --text.
+	if t2 := run("build pass\nother pass\n", "keys", "export", "persona-builds", "--out", "-"); !strings.HasPrefix(t2, "-----BEGIN") {
+		t.Fatalf("--out -: %q", t2)
+	}
+
 	// Refused: a taken label, a bad one, --as and --keystore together,
 	// an unknown key.
 	for _, args := range [][]string{

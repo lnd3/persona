@@ -2,8 +2,9 @@
 # Build persona into one .tar.gz per platform plus release.json, the
 # shape hearth takes (hearth's README, "Publishing"; hearth D002).
 # Modelled on notevault's build/build.sh. This script only builds: no
-# hashing, no signing, no upload — hearth does those on the release
-# machine (`hearth catalog publish ... builds/persona-<version>`).
+# hashing, no signing, no upload. hearth-cinderapps does those: it
+# checks out the pushed tag fresh and runs this script
+# (`./release.sh publish persona vX.Y.Z` there).
 #
 #   build/build.sh [--snapshot] [OUT]
 #

@@ -344,6 +344,112 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 	s.handleState(w, r)
 }
 
+// handleExportText gives a key as text for a vault: encrypted (never
+// the bare private key) under a new passphrase, or under its own. The
+// key's passphrase is asked even if it's unlocked. Nothing is kept: the
+// text is in the answer only, as `persona keys export --text` prints it.
+func (s *Server) handleExportText(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Label         string `json:"label"`
+		Passphrase    string `json:"passphrase"`
+		NewPassphrase string `json:"new_passphrase"` // "" keeps the key's own
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	e, ok := s.entry(req.Label)
+	if !ok {
+		fail(w, http.StatusNotFound, "no key named "+req.Label)
+		return
+	}
+	if req.NewPassphrase != "" && len(req.NewPassphrase) < minPassBytes {
+		fail(w, http.StatusBadRequest, "use a passphrase of at least 8 characters")
+		return
+	}
+	rec, err := keystore.FileStore{Path: e.Path, WorkFactor: s.cfg.Keystore.WorkFactor}.Unlock([]byte(req.Passphrase))
+	if err != nil {
+		fail(w, http.StatusForbidden, "that isn't "+e.Label+"'s passphrase")
+		return
+	}
+	pass := req.Passphrase
+	if req.NewPassphrase != "" {
+		pass = req.NewPassphrase
+	}
+	sealed, err := keystore.Seal([]byte(pass), rec, s.cfg.Keystore.WorkFactor)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"label": e.Label, "text": string(keystore.Armor(sealed))})
+}
+
+// handleImportText adds a key from text made by "Export as text" (or
+// `persona keys export --text`), kept under the export's passphrase.
+// With no key here yet it can only be the main key.
+func (s *Server) handleImportText(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Text       string `json:"text"`
+		Label      string `json:"label"`
+		Role       string `json:"role"`
+		Passphrase string `json:"passphrase"`
+	}
+	if err := readJSON(r, &req); err != nil || strings.TrimSpace(req.Text) == "" {
+		fail(w, http.StatusBadRequest, "paste the exported text")
+		return
+	}
+	first := !s.cfg.Keystore.Exists()
+	switch {
+	case first:
+		req.Label, req.Role = keyring.Main, keyring.Identity
+	case req.Label == keyring.Main:
+		fail(w, http.StatusBadRequest, "\"main\" is your first key's name; pick another")
+		return
+	case !keyring.ValidLabel(req.Label) || (req.Role != keyring.Identity && req.Role != keyring.Utility):
+		fail(w, http.StatusBadRequest, "a name of lowercase letters, digits and dashes, and a kind: identity or utility")
+		return
+	}
+	if _, taken := s.entry(req.Label); taken && !first {
+		fail(w, http.StatusBadRequest, "there's already a key named "+req.Label)
+		return
+	}
+	rec, err := keystore.Open([]byte(req.Text), []byte(req.Passphrase))
+	switch {
+	case errors.Is(err, keystore.ErrDamaged):
+		fail(w, http.StatusBadRequest, "This text is incomplete or changed. Copy the whole block, from -----BEGIN to -----END.")
+		return
+	case errors.Is(err, keystore.ErrWrongPassphrase):
+		fail(w, http.StatusForbidden, "that isn't the export's passphrase")
+		return
+	case err != nil:
+		fail(w, http.StatusBadRequest, "this isn't an exported persona key")
+		return
+	}
+	for _, e := range s.entries() {
+		if e.PubKey == rec.Persona.PublicKey {
+			fail(w, http.StatusConflict, "that key is already here, as "+e.Label)
+			return
+		}
+	}
+	var e keyring.Entry
+	if first {
+		if err := s.cfg.Keystore.Create([]byte(req.Passphrase), rec); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		_ = watch.SaveKeys(s.cfg.Keystore.Path, rec.Persona.PublicKey)
+		e.Label = keyring.Main
+	} else if e, err = s.ring().Create(req.Label, req.Role, []byte(req.Passphrase), rec); err != nil {
+		fail(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "keyring: "))
+		return
+	}
+	s.mu.Lock()
+	s.keys[e.Label] = &rec
+	s.acting = e.Label
+	s.mu.Unlock()
+	s.handleState(w, r)
+}
+
 // handleUnlock opens one key (label given) or every key the passphrase
 // opens. Each key's archived generations are added to its watch list.
 func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {

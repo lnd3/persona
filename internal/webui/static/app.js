@@ -165,8 +165,6 @@ function renderKeyCard(st) {
   $("generation").textContent = st.unlocked ? st.generation + " (since " + st.created.slice(0, 10) + ")" : "—";
   $("keystore").textContent = st.keystore;
   $("relays").textContent = st.relays.join(", ");
-  $("export-hint").hidden = st.role !== "utility";
-  $("export-name").textContent = st.acting;
   $("publish-btn").textContent = "Sign as " + st.acting + " and publish";
 }
 
@@ -877,6 +875,95 @@ on("create-form", "submit", async (ev) => {
     refreshTree();
     refreshGrants();
   } catch (e) { showError(e.message); }
+});
+
+// ---- A key as text, for a vault ----
+
+function exError(msg) { $("ex-error").textContent = msg || ""; $("ex-error").hidden = !msg; }
+
+function exportClose() {
+  $("ex-text").value = $("ex-pass").value = $("ex-new1").value = $("ex-new2").value = "";
+  $("export-dlg").close();
+}
+
+on("export-text", "click", () => {
+  $("ex-label").textContent = state.acting;
+  document.querySelectorAll(".ex-name").forEach((n) => { n.textContent = state.acting; });
+  $("ex-ask").hidden = false;
+  $("ex-show").hidden = $("ex-copy").hidden = true;
+  $("ex-submit").hidden = false;
+  exError("");
+  $("export-dlg").showModal();
+});
+document.querySelectorAll("input[name=ex-pp]").forEach((r) => r.addEventListener("change", () => {
+  $("ex-new").hidden = document.querySelector("input[name=ex-pp]:checked").value === "keep";
+}));
+on("ex-close", "click", exportClose);
+on("export-dlg", "cancel", (ev) => { ev.preventDefault(); exportClose(); });
+on("ex-copy", "click", () => { navigator.clipboard.writeText($("ex-text").value); $("ex-copy").textContent = "Copied"; });
+on("export-form", "submit", async (ev) => {
+  ev.preventDefault();
+  const keep = document.querySelector("input[name=ex-pp]:checked").value === "keep";
+  const body = { label: state.acting, passphrase: $("ex-pass").value };
+  if (!keep) {
+    if ($("ex-new1").value.length < 8) { exError("Use a passphrase of at least 8 characters."); return; }
+    if ($("ex-new1").value !== $("ex-new2").value) { exError("The two passphrases differ."); return; }
+    body.new_passphrase = $("ex-new1").value;
+  }
+  $("ex-submit").disabled = true;
+  $("ex-submit").textContent = "Encrypting…";
+  try {
+    const r = await api("/api/keys/export-text", body);
+    exError("");
+    $("ex-pass").value = $("ex-new1").value = $("ex-new2").value = "";
+    $("ex-text").value = r.text;
+    $("ex-ask").hidden = $("ex-submit").hidden = true;
+    $("ex-show").hidden = $("ex-copy").hidden = false;
+    $("ex-copy").textContent = "Copy";
+  } catch (e) {
+    exError(e.message);
+  } finally {
+    $("ex-submit").disabled = false;
+    $("ex-submit").textContent = "Export";
+  }
+});
+
+function imError(msg) { $("im-error").textContent = msg || ""; $("im-error").hidden = !msg; }
+
+function importOpen(first) {
+  $("im-name").hidden = first;
+  $("im-label").required = !first;
+  $("import-title").textContent = first ? "Import your key from text" : "Import a key from text";
+  imError("");
+  $("import-dlg").showModal();
+}
+function importClose() {
+  $("im-text").value = $("im-pass").value = "";
+  $("import-dlg").close();
+}
+on("import-text", "click", () => importOpen(false));
+on("import-first", "click", () => importOpen(true));
+on("im-cancel", "click", importClose);
+on("import-dlg", "cancel", (ev) => { ev.preventDefault(); importClose(); });
+on("import-form", "submit", async (ev) => {
+  ev.preventDefault();
+  $("im-submit").disabled = true;
+  $("im-submit").textContent = "Importing…";
+  try {
+    const st = await api("/api/keys/import-text", { text: $("im-text").value, label: $("im-label").value.trim(),
+      role: $("im-role").value, passphrase: $("im-pass").value });
+    importClose();
+    $("im-label").value = "";
+    showError("");
+    render(st);
+    refreshTree();
+    refreshGrants();
+  } catch (e) {
+    imError(e.message);
+  } finally {
+    $("im-submit").disabled = false;
+    $("im-submit").textContent = "Import";
+  }
 });
 
 // ---- Verify a download ----

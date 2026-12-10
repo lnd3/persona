@@ -286,6 +286,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleUnlock(w, r)
 	case r.URL.Path == "/api/keys/new" && r.Method == http.MethodPost:
 		s.handleNewKey(w, r)
+	case r.URL.Path == "/api/keys/export-text" && r.Method == http.MethodPost:
+		s.handleExportText(w, r)
+	case r.URL.Path == "/api/keys/import-text" && r.Method == http.MethodPost:
+		s.handleImportText(w, r)
 	case r.URL.Path == "/api/act-as" && r.Method == http.MethodPost:
 		s.handleActAs(w, r)
 	case r.URL.Path == "/api/tree" && r.Method == http.MethodGet:

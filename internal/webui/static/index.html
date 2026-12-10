@@ -54,8 +54,8 @@
     <h1>Create your key</h1>
     <p>Your key is made here, on this device, and stored encrypted under the
       passphrase you choose. Nobody can reset it for you: keep the passphrase
-      somewhere safe. To bring an existing key instead, run
-      <code>persona init --import</code> in a terminal.</p>
+      somewhere safe. To bring a key you exported as text,
+      <button id="import-first" type="button" class="small quiet">Import from text</button>.</p>
     <form id="create-form" class="fields">
       <label>Passphrase <input type="password" id="create-pass" autocomplete="new-password" minlength="8" required></label>
       <label>Again <input type="password" id="create-pass2" autocomplete="new-password" minlength="8" required></label>
@@ -73,6 +73,7 @@
     <div class="side-head">
       <h2>Your identities</h2>
       <button id="new-identity" type="button" class="small">New identity</button>
+      <button id="import-text" type="button" class="small quiet">Import</button>
     </div>
     <ul id="tree" class="idtree"></ul>
     <p id="tree-note" class="muted small" hidden></p>
@@ -115,9 +116,11 @@
           <dt>Generation</dt><dd id="generation">—</dd>
           <dt>Keystore</dt><dd><code id="keystore" class="wrap"></code></dd>
         </dl>
-        <p id="export-hint" class="muted small" hidden>To move this key to a build machine:
-          <code>persona keys export <span id="export-name"></span> --out FILE</code>, then
-          <code>persona keys import FILE</code> there.</p>
+        <h3>Backup</h3>
+        <p class="muted small">Copy this key as text into a vault (notevault, a password manager).
+          The text is encrypted under a passphrase; it never holds the bare key. "Import" in this
+          app, or <code>persona keys import -</code> on a build machine, takes it back.</p>
+        <button id="export-text" type="button" class="small">Export as text</button>
 
         <h3>Revocation watch</h3>
         <p id="watch-status" class="muted"></p>
@@ -283,6 +286,56 @@
     <div class="dlg-actions">
       <button type="button" class="quiet" id="grant-cancel">Cancel</button>
       <button type="submit" id="grant-submit" value="give"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="export-dlg" aria-labelledby="export-title">
+  <form id="export-form" method="dialog">
+    <h1 id="export-title">Export <span id="ex-label"></span> as text</h1>
+    <div id="ex-ask">
+      <div class="fields">
+        <label>Passphrase of <span class="ex-name"></span> <input type="password" id="ex-pass" autocomplete="current-password" required></label>
+      </div>
+      <label class="check"><input type="radio" name="ex-pp" value="new" checked> A new passphrase for the copy</label>
+      <label class="check"><input type="radio" name="ex-pp" value="keep"> The key's current passphrase</label>
+      <div class="fields" id="ex-new">
+        <label>New passphrase <input type="password" id="ex-new1" autocomplete="new-password" minlength="8"></label>
+        <label>Again <input type="password" id="ex-new2" autocomplete="new-password" minlength="8"></label>
+      </div>
+    </div>
+    <div id="ex-show" hidden>
+      <p class="muted small">Encrypted. Paste it into your vault, with a note of which passphrase opens it.
+        It isn't kept anywhere here.</p>
+      <textarea id="ex-text" rows="12" readonly spellcheck="false"></textarea>
+    </div>
+    <p id="ex-error" class="bad" role="alert" hidden></p>
+    <div class="dlg-actions">
+      <button type="button" class="quiet" id="ex-close">Close</button>
+      <button type="button" id="ex-copy" hidden>Copy</button>
+      <button type="submit" id="ex-submit">Export</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="import-dlg" aria-labelledby="import-title">
+  <form id="import-form" method="dialog">
+    <h1 id="import-title">Import a key from text</h1>
+    <p class="muted small">Paste the whole block, from -----BEGIN to -----END.</p>
+    <textarea id="im-text" rows="10" spellcheck="false" required></textarea>
+    <div class="fields" id="im-name">
+      <label>Kind <select id="im-role"><option value="identity">Identity</option><option value="utility">Utility key</option></select></label>
+      <label class="grow-field">Name <input id="im-label" spellcheck="false" autocomplete="off"
+        pattern="[a-z0-9][a-z0-9\-]{0,31}" title="lowercase letters, digits and dashes"></label>
+    </div>
+    <div class="fields">
+      <label>The export's passphrase <input type="password" id="im-pass" autocomplete="off" required></label>
+    </div>
+    <p class="muted small">The key keeps that passphrase here.</p>
+    <p id="im-error" class="bad" role="alert" hidden></p>
+    <div class="dlg-actions">
+      <button type="button" class="quiet" id="im-cancel">Cancel</button>
+      <button type="submit" id="im-submit">Import</button>
     </div>
   </form>
 </dialog>

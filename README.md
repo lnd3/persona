@@ -40,7 +40,9 @@ kept encrypted under a passphrase in a `persona` folder in your user
 configuration folder (`~/.config` on Linux, `Library/Application
 Support` on macOS, `%AppData%` on Windows); updating or removing the
 program never touches it. Already have a Nostr key? Bring it with
-`persona init --import`.
+`persona init --import`. To back a key up in a vault, "Export as text"
+in the app (or `persona keys export LABEL --text`) gives it as text,
+still encrypted; "Import" takes it back.
 
 Builds cover nine platforms: Linux (amd64, arm64, arm, 386), macOS
 (amd64, arm64) and Windows (amd64, arm64, 386).

@@ -37,6 +37,10 @@ persona release sign --as persona-builds --for CINDERAPPS_NPUB \
   --app persona --tag v1.2.3 --commit SHA --dir ./dist --publish
 ```
 
+To carry it through a vault instead of a file, `--text` prints the
+export as text (still encrypted) and `persona keys import - --label
+persona-builds --utility --passphrase-file PATH` reads it pasted on stdin.
+
 Readers check it with `persona release verify --creator CINDERAPPS_NPUB ...`;
 the build key counts through its grant. Add `--need 2` to ask for two
 different keys' signatures (for example, a second machine that rebuilt

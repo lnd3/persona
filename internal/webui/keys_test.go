@@ -398,3 +398,45 @@ func TestGrantTree(t *testing.T) {
 	e.post("/api/act-as", `{"label":"ci"}`, 200)
 	e.post("/api/grant/withdraw", `{"id":"`+g.ID+`"}`, 403) // ci is below that grant, not on it
 }
+
+// A key as text for a vault: exported encrypted, imported back on
+// another machine (and as the first key on a fresh one).
+func TestKeyAsText(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	e.post("/api/create", `{"passphrase":"correct horse"}`, 200)
+	e.post("/api/keys/new", `{"label":"builds","role":"utility","passphrase":"build pass"}`, 200)
+	builds := e.mustPub("builds")
+
+	e.post("/api/keys/export-text", `{"label":"builds","passphrase":"wrong pass"}`, 403)
+	e.post("/api/keys/export-text", `{"label":"builds","passphrase":"build pass","new_passphrase":"short"}`, 400)
+	e.post("/api/keys/export-text", `{"label":"nobody","passphrase":"build pass"}`, 404)
+	out := e.post("/api/keys/export-text", `{"label":"builds","passphrase":"build pass","new_passphrase":"vault pass"}`, 200)
+	text := out["text"].(string)
+	if !strings.HasPrefix(text, "-----BEGIN AGE ENCRYPTED FILE-----") {
+		t.Fatalf("text %q", text)
+	}
+	q := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+	// Back in on the same machine: it's already here.
+	e.post("/api/keys/import-text", `{"text":`+q(text)+`,"label":"copy","role":"utility","passphrase":"vault pass"}`, 409)
+
+	// A fresh machine: the first import becomes the main key.
+	f := newEnv(t)
+	f.login()
+	f.post("/api/keys/import-text", `{"text":`+q(text)+`,"passphrase":"build pass"}`, 403)
+	lines := strings.Split(text, "\n")
+	cut := strings.Join(append(lines[:2:2], lines[3:]...), "\n")
+	f.post("/api/keys/import-text", `{"text":`+q(cut)+`,"passphrase":"vault pass"}`, 400)
+	f.post("/api/keys/import-text", `{"text":`+q("\r\n  "+strings.ReplaceAll(text, "\n", "\r\n  "))+`,"passphrase":"vault pass"}`, 200)
+	if got := f.mustPub("main"); got != builds {
+		t.Fatalf("main is %s, want %s", got, builds)
+	}
+	// Then others need a name.
+	other := e.post("/api/keys/export-text", `{"label":"main","passphrase":"correct horse"}`, 200)["text"].(string)
+	f.post("/api/keys/import-text", `{"text":`+q(other)+`,"label":"main","role":"identity","passphrase":"correct horse"}`, 400)
+	f.post("/api/keys/import-text", `{"text":`+q(other)+`,"label":"old-main","role":"identity","passphrase":"correct horse"}`, 200)
+	if f.mustPub("old-main") != e.mustPub("main") {
+		t.Fatal("imported the wrong key")
+	}
+}

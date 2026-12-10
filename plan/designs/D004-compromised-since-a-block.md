@@ -1,7 +1,7 @@
 ---
 id: D004
 title: Compromised since a block - a revocation or grant withdrawal that voids a thief's timely claims
-status: NEW
+status: DONE
 project: P001
 created: 2026-12-10
 updated: 2026-12-10
@@ -104,19 +104,30 @@ reading the claims) would accept its releases.
 
 ## Tasks
 
-- [ ] `since_block` tag on `key_revoke` (self and guardian) and
-      `grant_withdraw`; CLI flags; app: a "compromised since" field
-      when revoking or withdrawing, with the suggested block
-- [ ] Readers: `release.Verify`, `grant.Check`, `revocation.Resolve`
+- [x] `since_block` tag on `key_revoke` (self and guardian) and
+      `grant_withdraw`; CLI flags; app: "Withdraw since a block…" on
+      grants you gave, with the suggested block (the app has no revoke
+      yet: revoking stays on the command line)
+- [x] Readers: `release.Verify`, `grant.Check`, `revocation.Resolve`
       (the cutoff per key), grantee's `since_block` ignored
-- [ ] Watch: claims made by your keys that this computer didn't sign,
+- [x] Watch: claims made by your keys that this computer didn't sign,
       with blocks; suggested N
-- [ ] `release sign` re-signs several tags with a new key
-- [ ] Tests, including an old-format reader seeing the revocation;
-      docs/how-to.md: "a build key was stolen"
-- [ ] Tell hearth the tag's format
+- [x] `persona release resign` re-signs several tags with a new key
+- [x] Tests, including an old-format reader seeing the revocation;
+      docs/how-to.md: "A key was stolen"
+- [x] Tell hearth the tag's format (superplan inbox I017)
 
 ## Log
 
 2026-12-10 — Proposed from superplan's todo. The tag (not the value)
 was chosen after finding that `ParseRevoke` rejects unknown fields.
+
+2026-12-10 — Built as designed, with these details settled in code:
+the tag's value is a decimal block height of at least 1 (a malformed
+one reads as absent, so the older rule applies; "since block 1" voids
+everything). A guardian quorum's cutoff is the threshold-th lowest
+block its guardians name, so one guardian alone can't void the past.
+A partial grant withdrawal's `since_block` narrows that grant only; a
+whole one voids every act below it from the block on. `release
+resign` copies only claims this computer signed, never one the old
+key made elsewhere.

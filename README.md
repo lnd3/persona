@@ -49,7 +49,8 @@ Builds cover nine platforms: Linux (amd64, arm64, arm, 386), macOS
 
 Everything in the app is also a command; `persona help` lists them all.
 For step-by-step setups (a publisher identity with build keys,
-connecting a website, linking a domain) see [docs/how-to.md](docs/how-to.md).
+connecting a website, linking a domain, recovering from a stolen
+key) see [docs/how-to.md](docs/how-to.md).
 
 - **Your key:** `init`, `whoami`, `sign`, `publish`, `verify` — create
   or import a key and sign, publish and check Nostr events.

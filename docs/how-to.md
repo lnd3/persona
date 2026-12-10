@@ -1,6 +1,6 @@
 # How to
 
-Three common setups. Each works in the app or from the command line;
+Four common tasks. Each works in the app or from the command line;
 `persona help` lists every command.
 
 ## 1. A publisher identity with one build key per product
@@ -94,3 +94,43 @@ belong together, and Nostr clients then show the key as
 
 Only the domain's owner can do step 1 and only the key's holder can do
 step 2, which is what makes the link believable.
+
+## 4. A key was stolen
+
+Mark the key compromised since the Bitcoin block the theft started.
+Everything the key signed from that block on stops counting, **your
+own claims included**, so sign again what you want kept.
+
+**Find the block:** `persona watch` lists claims made with your keys
+that this computer didn't sign, with their blocks, and suggests one.
+In the app, "Withdraw since a block…" on a grant does the same for
+that grant's key.
+
+**A build key** (a utility key under a grant). As the identity that
+gave the grant:
+
+    persona grant withdraw --as cinderapps --id GRANT-ID --since-block N --publish
+
+Then give a new build key a new grant (recipe 1) and sign again the
+releases you want kept:
+
+    persona release resign --as persona-builds-2 --for CINDERAPPS-NPUB \
+      --from OLD-BUILD-NPUB --app persona --tag v0.1.7 --tag v0.1.8 --publish
+
+Only the identity above can void a build key's past: a thief holding
+the build key can give the grant up, but not void your releases.
+
+**An identity key:**
+
+    persona migrate --since-block N
+    persona release resign --from OLD-NPUB --app APP --tag TAG ... --publish
+
+Someone holding the stolen identity key can do the same (even "since
+block 1", voiding everything it ever signed). That forges nothing, but
+blocks your releases until you sign them again. `persona watch` (and
+the app, hourly) tells you about revocations you didn't make.
+
+`release resign` copies only releases this computer signed; sign any
+other with `persona release sign --dir` from its release folder.
+Readers on persona v0.1.8 or older still see the revocation, but
+count from the revocation's block, not the one you name.

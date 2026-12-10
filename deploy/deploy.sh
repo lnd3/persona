@@ -121,7 +121,11 @@ envsubst "$BUILD_INFO_VARS" <"$STAGING/site/index.html" >"$STAGING/site/index.ht
 # golang:1.24 toolchain alone) is exactly what filled its shared disk
 # during wisp's own deploy on 2026-10-02 — copied from wisp's own fix,
 # not invented here.
-case "$(ssh "$DEPLOY_SSH_TARGET" uname -m)" in
+ARCH="$(ssh -o BatchMode=yes "$DEPLOY_SSH_TARGET" uname -m)" || {
+	echo "ERROR: can't reach $DEPLOY_SSH_TARGET over SSH (is your key loaded? ssh-add)" >&2
+	exit 1
+}
+case "$ARCH" in
 x86_64 | amd64) PLATFORM=linux/amd64 ;;
 aarch64 | arm64) PLATFORM=linux/arm64 ;;
 *)

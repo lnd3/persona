@@ -392,6 +392,7 @@ function grantRow(g, parent) {
     acts.append(needsKey(button("Withdraw", () => grantAction("/api/grant/withdraw", { id: g.id },
       "Withdraw " + from + "'s grant to " + to + ", signed as " + state.acting + "?\n\nAnything signed under it after " +
       "the withdrawal stops counting" + (g.depth > 1 ? " on this branch." : ".")), "danger small"), state.acting));
+    acts.append(needsKey(button("Withdraw since a block…", () => withdrawSince(g, from, to), "danger small"), state.acting));
     const live = g.capabilities.filter((_, i) => !g.partly[i]);
     if (live.length > 1) {
       const one = el("details", null, "one");
@@ -449,6 +450,38 @@ function published(what, pv) {
   let t = what + " " + pv.id.slice(0, 16) + "… sent to " + pv.accepted + " relay(s)";
   t += pv.stamped ? "; timestamp requested." : "; NOT timestamped (" + (pv.stamp_error || "unknown") + "), retry with persona ots stamp.";
   return li(t, pv.stamped ? "ok" : "bad");
+}
+
+// withdrawSince withdraws a grant the acting key gave as compromised
+// since a Bitcoin block (D004): what was signed under it from that block
+// on stops counting, even before the withdrawal. The app suggests the
+// block from what the grantee signed that this computer didn't.
+async function withdrawSince(g, from, to) {
+  let r;
+  try {
+    r = await api("/api/grant/since", { id: g.id });
+  } catch (e) {
+    showError(e.message);
+    return;
+  }
+  const lines = r.foreign.slice(0, 8).map((m) => "  " + (m.height ? "block " + m.height : "not timestamped yet") +
+    " · " + m.claim_type.split(".").pop() + " · " + m.event_id.slice(0, 12) + "…");
+  const seen = r.foreign.length
+    ? "Signed with " + to + "'s key, not on this computer (" + r.foreign.length + "):\n" + lines.join("\n") +
+      (r.foreign.length > 8 ? "\n  …" : "") + "\n\n"
+    : "Nothing signed with " + to + "'s key elsewhere was found.\n\n";
+  const answer = window.prompt(seen + "Compromised since which Bitcoin block? Everything signed under this grant " +
+    "(and grants below it) from that block on stops counting, what you signed with it included." +
+    (r.suggest ? " Suggested: " + r.suggest + "." : ""), r.suggest ? String(r.suggest) : "");
+  if (answer === null) return;
+  const n = Number(answer.trim());
+  if (!Number.isInteger(n) || n < 1) {
+    showError("A block height is a whole number, 1 or more.");
+    return;
+  }
+  grantAction("/api/grant/withdraw", { id: g.id, since: n },
+    "Withdraw " + from + "'s grant to " + to + " since block " + n + ", signed as " + state.acting + "?\n\n" +
+    "Re-sign what you want kept with another key.");
 }
 
 async function grantAction(path, body, question) {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lnd3/persona/internal/attestation"
 	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/identity"
 )
@@ -325,9 +326,35 @@ func TestGrantTree(t *testing.T) {
 		t.Fatalf("withdrawing one branch: %+v", up)
 	}
 
-	// main withdraws the sub-grant from above.
+	// D004: ci can't withdraw its own grant "since a block", nor ask for
+	// a suggestion; main, above it, can. ci's claims made elsewhere are
+	// listed, with the earliest proven one suggested.
+	e.post("/api/act-as", `{"label":"ci"}`, 200)
+	e.post("/api/grant/since", `{"id":"`+sub.ID+`"}`, 403)
+	e.post("/api/grant/withdraw", `{"id":"`+sub.ID+`","since":5}`, 403)
 	e.post("/api/act-as", `{"label":"main"}`, 200)
-	e.post("/api/grant/withdraw", `{"id":"`+sub.ID+`"}`, 200)
+	thief, _ := attestation.New(e.s.keys["ci"].Persona, e.mustPub("main"), "org.cinderapps.hearth.software.release", `{"app":"persona","tag":"v9"}`, "x")
+	e.src.mu.Lock()
+	e.src.evs = append(e.src.evs, thief)
+	e.src.mu.Unlock()
+	e.heights[thief.ID] = 871204
+	got := e.post("/api/grant/since", `{"id":"`+sub.ID+`"}`, 200)
+	if got["suggest"] != float64(871204) || len(got["foreign"].([]any)) != 1 {
+		t.Fatalf("since: %v", got)
+	}
+
+	// main withdraws the sub-grant from above, since that block.
+	e.post("/api/act-as", `{"label":"main"}`, 200)
+	e.post("/api/grant/withdraw", `{"id":"`+sub.ID+`","since":-1}`, 400)
+	wd := e.post("/api/grant/withdraw", `{"id":"`+sub.ID+`","since":871204}`, 200)
+	wid := wd["withdraw"].(map[string]any)["id"]
+	e.src.mu.Lock()
+	for _, ev := range e.src.evs {
+		if ev.ID == wid && attestation.SinceBlock(ev) != 871204 {
+			t.Errorf("no since_block tag: %v", ev.Tags)
+		}
+	}
+	e.src.mu.Unlock()
 	_, down = e.tree()
 	if !find(down, "builds", "ci").Withdrawn {
 		t.Fatal("withdrawal from above didn't show")

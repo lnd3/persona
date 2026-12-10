@@ -16,6 +16,7 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
+	"github.com/lnd3/persona/internal/attestation"
 	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keyring"
@@ -706,10 +707,11 @@ func (s *Server) handleGrantAccept(w http.ResponseWriter, r *http.Request) {
 // holds, or a sub-grant below one it gave.
 func (s *Server) handleGrantWithdraw(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ID  string   `json:"id"`
-		Can []string `json:"can"`
+		ID    string   `json:"id"`
+		Can   []string `json:"can"`
+		Since int64    `json:"since"` // D004: compromised since this block; 0 = not
 	}
-	if err := readJSON(r, &req); err != nil {
+	if err := readJSON(r, &req); err != nil || req.Since < 0 {
 		fail(w, http.StatusBadRequest, "bad request")
 		return
 	}
@@ -727,6 +729,10 @@ func (s *Server) handleGrantWithdraw(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "only the grantee or a grantor at or above a grant can withdraw it")
 		return
 	}
+	if req.Since > 0 && l.Grantee == key.Persona.PublicKey {
+		fail(w, http.StatusForbidden, "only a grantor can void what was signed under a grant; you can give it up")
+		return
+	}
 	var caps []grant.Capability
 	for _, c := range req.Can {
 		cp, err := grant.ParseCapability(c)
@@ -736,7 +742,7 @@ func (s *Server) handleGrantWithdraw(w http.ResponseWriter, r *http.Request) {
 		}
 		caps = append(caps, cp)
 	}
-	wd, err := grant.NewWithdraw(key.Persona, l.Event, caps)
+	wd, err := grant.NewWithdrawSince(key.Persona, l.Event, caps, req.Since)
 	if err != nil {
 		fail(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "grant: "))
 		return
@@ -747,6 +753,53 @@ func (s *Server) handleGrantWithdraw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"withdraw": pv})
+}
+
+// handleGrantSince lists what the grantee of a grant the acting key gave
+// (or one below it) signed that this computer didn't, and the block D004
+// suggests withdrawing it since.
+func (s *Server) handleGrantSince(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID string `json:"id"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	_, key, err := s.actingEntry()
+	if err != nil {
+		fail(w, http.StatusForbidden, err.Error())
+		return
+	}
+	l, err := s.findNode(r.Context(), key.Persona.PublicKey, req.ID)
+	if err != nil {
+		fail(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if l.Grantee == key.Persona.PublicKey || !slices.Contains(l.Withdrawers, key.Persona.PublicKey) {
+		fail(w, http.StatusForbidden, "only a grantor at or above a grant can withdraw it since a block")
+		return
+	}
+	known := map[string]bool{}
+	for _, e := range s.entries() {
+		for id := range ots.Known(otsDir(e)) {
+			known[id] = true
+		}
+	}
+	c, cancel := context.WithTimeout(r.Context(), 2*s.cfg.Timeout)
+	defer cancel()
+	el, err := watch.SignedElsewhere(c, s.cfg.Events.Authored, []string{l.Grantee}, known, s.cfg.Heights,
+		func(cl attestation.Claim) bool {
+			return cl.ClaimType != grant.AcceptType && cl.ClaimType != grant.WithdrawType
+		})
+	if err != nil {
+		fail(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if el.Foreign == nil {
+		el.Foreign = []watch.Made{}
+	}
+	writeJSON(w, http.StatusOK, el)
 }
 
 // checkForeign looks for grants signed by your keys that this computer

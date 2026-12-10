@@ -475,12 +475,51 @@ func (a *app) cmdWatch(args []string) error {
 			a.printResult(res)
 		}
 	}
+	a.printElsewhere(ctx, &c, *esplora, watched)
 	alerts := rep.Alerts()
 	if alerts == 0 {
 		fmt.Fprintf(a.stdout, "no unexpected revocation claims about your %d key(s)\n", len(watched))
 		return nil
 	}
 	return fmt.Errorf(contestAdvice, alerts)
+}
+
+// printElsewhere lists claims made by the watched keys that this
+// computer didn't sign, and the block D004 suggests revoking since. It
+// isn't an alert: a key used on two computers shows up here too.
+func (a *app) printElsewhere(ctx context.Context, c *common, esplora string, keys []string) {
+	dir, err := a.otsDir(c)
+	if err != nil {
+		return
+	}
+	r := a.resolver(c, esplora, false)
+	var heights watch.Heights
+	if r.Chain != nil {
+		if tip, err := r.Chain.TipHeight(); err == nil {
+			heights = func(ctx context.Context, ids []string) (map[string]int64, error) {
+				return r.ProvenHeights(ctx, ids, tip)
+			}
+		}
+	}
+	src := revocation.RelaySource{URLs: c.relayList()}
+	el, err := watch.SignedElsewhere(ctx, src.Authored, keys, ots.Known(dir), heights, nil)
+	if err != nil {
+		fmt.Fprintf(a.stderr, "  (couldn't list what your keys signed: %v)\n", err)
+		return
+	}
+	if len(el.Foreign) == 0 {
+		return
+	}
+	fmt.Fprintf(a.stdout, "signed with your key(s), but not on this computer (%d):\n", len(el.Foreign))
+	for _, m := range el.Foreign {
+		at := "not timestamped yet"
+		if m.Height > 0 {
+			at = fmt.Sprintf("block %d", m.Height)
+		}
+		fmt.Fprintf(a.stdout, "  %s  %s  %s  by %s\n", m.EventID[:12], at, m.ClaimType, npubOf(m.Key))
+	}
+	fmt.Fprintf(a.stdout, "If these aren't yours, your key is stolen: persona migrate --since-block %d\n"+
+		"(everything the key signed from that block on stops counting, yours included; re-sign what you want kept)\n", el.Suggest)
 }
 
 // contestAdvice is what to do about alerts; the UI shows it too.

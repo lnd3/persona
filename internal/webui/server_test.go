@@ -57,6 +57,7 @@ func (f *fakeSource) publish(_ context.Context, evt *nostr.Event) ([]relays.Resu
 
 type env struct {
 	t       *testing.T
+	heights map[string]int64 // proven block per event id, for Config.Heights
 	s       *Server
 	link    string
 	cookie  *http.Cookie
@@ -69,7 +70,7 @@ type env struct {
 }
 
 func newEnv(t *testing.T) *env {
-	e := &env{t: t, now: time.Unix(1_800_000_000, 0), src: &fakeSource{}, answers: make(chan nostr.Event, 64), asked: make(chan string, 64)}
+	e := &env{t: t, heights: map[string]int64{}, now: time.Unix(1_800_000_000, 0), src: &fakeSource{}, answers: make(chan nostr.Event, 64), asked: make(chan string, 64)}
 	ks := keystore.FileStore{Path: filepath.Join(t.TempDir(), "keystore.age"), WorkFactor: 10}
 	s, link, err := New(Config{Keystore: ks, Relays: []string{"ws://127.0.0.1:1"}, Version: "test",
 		Source: e.src, Publish: e.src.publish, Timeout: time.Second,
@@ -78,7 +79,8 @@ func newEnv(t *testing.T) *env {
 		OnAlert:       func(r watch.Report) { e.alerts = append(e.alerts, r) },
 		PublishTo:     func(_ context.Context, _ []string, evt nostr.Event) error { e.answers <- evt; return nil },
 		OnSiteRequest: func(site, what string) { e.asked <- site + " " + what },
-		NewKey:        func(string) (identity.Persona, error) { return identity.New() }}, addr)
+		NewKey:        func(string) (identity.Persona, error) { return identity.New() },
+		Heights:       func(context.Context, []string) (map[string]int64, error) { return e.heights, nil }}, addr)
 	if err != nil {
 		t.Fatal(err)
 	}

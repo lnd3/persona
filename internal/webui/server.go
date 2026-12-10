@@ -93,7 +93,10 @@ type Config struct {
 	// Verify runs "Verify a download" (relays and mempool.space headers
 	// by default; tests swap it).
 	Verify VerifyFunc
-	Now    func() time.Time
+	// Heights gives proven Bitcoin block heights for event ids (relays
+	// and mempool.space headers by default; tests swap it).
+	Heights watch.Heights
+	Now     func() time.Time
 	// BunkerFile keeps the websites' connections (A022; default
 	// bunker.json next to the keystore). PublishTo sends the answers to
 	// a connection's relays (tests swap it). OnSiteRequest is told when
@@ -172,6 +175,16 @@ func New(cfg Config, addr string) (*Server, string, error) {
 	}
 	if cfg.Verify == nil {
 		cfg.Verify = RelayVerify(cfg.Relays, ots.DefaultEsplora)
+	}
+	if cfg.Heights == nil {
+		r := revocation.Resolver{Source: revocation.RelaySource{URLs: cfg.Relays}, Chain: ots.NewEsplora(ots.DefaultEsplora)}
+		cfg.Heights = func(ctx context.Context, ids []string) (map[string]int64, error) {
+			tip, err := r.Chain.TipHeight()
+			if err != nil {
+				return nil, err
+			}
+			return r.ProvenHeights(ctx, ids, tip)
+		}
 	}
 	tok, err := token()
 	if err != nil {
@@ -283,6 +296,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleGrant(w, r)
 	case r.URL.Path == "/api/grant/accept" && r.Method == http.MethodPost:
 		s.handleGrantAccept(w, r)
+	case r.URL.Path == "/api/grant/since" && r.Method == http.MethodPost:
+		s.handleGrantSince(w, r)
 	case r.URL.Path == "/api/grant/withdraw" && r.Method == http.MethodPost:
 		s.handleGrantWithdraw(w, r)
 	case r.URL.Path == "/api/mix/start" && r.Method == http.MethodPost:

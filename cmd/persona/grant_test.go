@@ -12,6 +12,7 @@ import (
 
 	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/release"
+	"github.com/lnd3/persona/internal/revocation"
 )
 
 // events splits the CLI's output (one JSON event per line).
@@ -89,7 +90,7 @@ func TestGrantCLI(t *testing.T) {
 	record := pubRecord{evs[0], evs[1], rel}
 	in := grant.Inputs{Source: record,
 		Proven:  func(context.Context, []string) (map[string]grant.Proof, error) { return nil, nil },
-		Revoked: func(context.Context, string) (int64, bool, error) { return 0, false, nil }}
+		Revoked: func(context.Context, string) (revocation.Step, bool, error) { return revocation.Step{}, false, nil }}
 	res, _ := grant.Check(context.Background(), in, rel, mainKey)
 	if res.Status != grant.Pending || len(res.Path) != 1 {
 		t.Fatalf("check: %+v", res)

@@ -93,7 +93,8 @@ func (r Report) Agreeing() int {
 //     is valid.
 //   - A claim by a key that has since been revoked is valid only if its
 //     OTS proof is at a lower block height than the revocation's
-//     proven height. Unproven either way means it can't be ordered, so
+//     proven height, or than the block the key was marked compromised
+//     since (D004), whichever is earlier. Unproven either way means it can't be ordered, so
 //     it isn't valid (fail closed).
 //   - One valid claim that matches is enough; a valid claim for the same
 //     app and tag with different hashes is a problem whatever else
@@ -106,12 +107,12 @@ func Verify(ctx context.Context, in Inputs, app, tag string, files map[string]st
 	if len(files) == 0 {
 		return rep, fmt.Errorf("release: no files to check")
 	}
-	revokedAt := map[string]int64{} // key -> proven revocation height; 0 = revoked, unproven
+	revokedAt := map[string]revocation.Step{} // revoked keys of the chain
 	var keys []string
 	for _, st := range in.Chain.Steps {
 		keys = append(keys, st.Key)
 		if st.State != revocation.Active {
-			revokedAt[st.Key] = st.RevokedHeight
+			revokedAt[st.Key] = st
 		}
 	}
 	if len(keys) == 0 {
@@ -282,20 +283,13 @@ func compare(files, listed map[string]string, strict bool) []string {
 	return out
 }
 
-func valid(s Signed, revokedAt map[string]int64, current string) (bool, string) {
-	r, revoked := revokedAt[s.Signer]
+func valid(s Signed, revokedAt map[string]revocation.Step, current string) (bool, string) {
+	st, revoked := revokedAt[s.Signer]
 	switch {
 	case !revoked && s.Signer == current:
 		return true, "signed with the creator's current key"
 	case !revoked:
 		return false, "signed with a key that isn't the creator's current key"
-	case r == 0:
-		return false, "signed with a key that has been revoked; the revocation isn't timestamped yet, so the order can't be checked"
-	case s.Height == 0:
-		return false, "signed with a key that was later revoked, and this claim has no timestamp proving it came first"
-	case s.Height < r:
-		return true, fmt.Sprintf("timestamped at block %d, before the key was revoked at block %d", s.Height, r)
-	default:
-		return false, fmt.Sprintf("timestamped at block %d, not before the key's revocation at block %d", s.Height, r)
 	}
+	return st.Before(s.Height)
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 
 	"github.com/nbd-wtf/go-nostr"
 
@@ -72,6 +73,17 @@ func ValidateClaimType(claimType string) error {
 // generic (non-persona-aware) Nostr clients can still render
 // something meaningful — D001's interop-scope resolution.
 func New(attester identity.Persona, subjectPubKey, claimType, claimValue, summary string) (*nostr.Event, error) {
+	return NewTagged(attester, subjectPubKey, claimType, claimValue, summary, nil)
+}
+
+// SinceBlockTag is D004's optional tag on a key_revoke or grant_withdraw:
+// the Bitcoin block from which the key (or grant) is considered
+// compromised. It's a tag, not part of claim_value, so readers that
+// don't know it still see the revocation and apply the older rule.
+const SinceBlockTag = "since_block"
+
+// NewTagged is New with extra tags, signed with the rest.
+func NewTagged(attester identity.Persona, subjectPubKey, claimType, claimValue, summary string, extra nostr.Tags) (*nostr.Event, error) {
 	if err := ValidateClaimType(claimType); err != nil {
 		return nil, err
 	}
@@ -90,6 +102,7 @@ func New(attester identity.Persona, subjectPubKey, claimType, claimValue, summar
 		},
 	}
 	evt.Tags = append(evt.Tags, Labels(claimType)...)
+	evt.Tags = append(evt.Tags, extra...)
 	if err := evt.Sign(attester.PrivateKey); err != nil {
 		return nil, err
 	}
@@ -107,6 +120,9 @@ type Claim struct {
 	Timestamp   nostr.Timestamp
 	Summary     string
 	Signature   string
+	// SinceBlock is the since_block tag (D004), 0 if absent. A malformed
+	// value reads as absent, so the claim still counts under the older rule.
+	SinceBlock int64
 }
 
 // Verify checks an attestation event's signature and shape, and
@@ -147,6 +163,7 @@ func Verify(evt *nostr.Event) (Claim, error) {
 		Timestamp:   evt.CreatedAt,
 		Summary:     evt.Content,
 		Signature:   evt.Sig,
+		SinceBlock:  SinceBlock(evt),
 	}, nil
 }
 
@@ -197,4 +214,28 @@ func FetchForSubject(ctx context.Context, relayURL, subjectPubKey string) ([]*no
 		return nil, fmt.Errorf("attestation: query %s: %w", relayURL, err)
 	}
 	return events, nil
+}
+
+// SinceBlock reads evt's since_block tag: a block height of at least 1,
+// or 0 when absent or malformed.
+func SinceBlock(evt *nostr.Event) int64 {
+	t := evt.Tags.Find(SinceBlockTag)
+	if t == nil {
+		return 0
+	}
+	n, err := strconv.ParseInt(t.Value(), 10, 64)
+	if err != nil || n < 1 || strconv.FormatInt(n, 10) != t.Value() {
+		return 0
+	}
+	return n
+}
+
+// SinceBlockTags is the tag list for NewTagged; none for n <= 0. Block 1
+// is the earliest that means anything (nothing is proven in block 0), so
+// "since block 1" voids everything the key ever signed.
+func SinceBlockTags(n int64) nostr.Tags {
+	if n <= 0 {
+		return nil
+	}
+	return nostr.Tags{{SinceBlockTag, strconv.FormatInt(n, 10)}}
 }

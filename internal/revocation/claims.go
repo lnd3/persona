@@ -76,6 +76,13 @@ func (v RevokeValue) validate(guardian bool) error {
 // NewSelfRevoke is the old key revoking itself, optionally naming a
 // successor (which must also publish NewSuccessorAccept).
 func NewSelfRevoke(old identity.Persona, successor string, reason Reason) (*nostr.Event, error) {
+	return NewSelfRevokeSince(old, successor, reason, 0)
+}
+
+// NewSelfRevokeSince is NewSelfRevoke that also marks the key
+// compromised from Bitcoin block since (D004; 0 for none): the key's
+// claims proven at or after it stop counting, the owner's included.
+func NewSelfRevokeSince(old identity.Persona, successor string, reason Reason, since int64) (*nostr.Event, error) {
 	v := RevokeValue{Successor: successor, Reason: reason}
 	if err := v.validate(false); err != nil {
 		return nil, err
@@ -84,13 +91,20 @@ func NewSelfRevoke(old identity.Persona, successor string, reason Reason) (*nost
 		return nil, errors.New("revocation: a key can't succeed itself")
 	}
 	b, _ := json.Marshal(v)
-	return attestation.New(old, old.PublicKey, RevokeClaimType, string(b), summary(v))
+	return attestation.NewTagged(old, old.PublicKey, RevokeClaimType, string(b), summary(v, since), attestation.SinceBlockTags(since))
 }
 
 // NewGuardianRevoke is one guardian's share of a quorum revocation of
 // oldKey. It counts only alongside threshold-many others for the same
 // group, nonce and successor.
 func NewGuardianRevoke(guardian identity.Persona, oldKey, successor string, reason Reason, group, nonce string) (*nostr.Event, error) {
+	return NewGuardianRevokeSince(guardian, oldKey, successor, reason, group, nonce, 0)
+}
+
+// NewGuardianRevokeSince is NewGuardianRevoke with D004's "compromised
+// since block since". A quorum's cutoff is the earliest block that
+// threshold-many of its guardians name or precede.
+func NewGuardianRevokeSince(guardian identity.Persona, oldKey, successor string, reason Reason, group, nonce string, since int64) (*nostr.Event, error) {
 	v := RevokeValue{Successor: successor, Reason: reason, Group: group, Nonce: nonce}
 	if err := v.validate(true); err != nil {
 		return nil, err
@@ -99,7 +113,7 @@ func NewGuardianRevoke(guardian identity.Persona, oldKey, successor string, reas
 		return nil, errors.New("revocation: a key can't succeed itself")
 	}
 	b, _ := json.Marshal(v)
-	return attestation.New(guardian, oldKey, RevokeClaimType, string(b), summary(v))
+	return attestation.NewTagged(guardian, oldKey, RevokeClaimType, string(b), summary(v, since), attestation.SinceBlockTags(since))
 }
 
 // NewSuccessorAccept is the new key accepting oldKey's identity.
@@ -111,11 +125,15 @@ func NewSuccessorAccept(newKey identity.Persona, oldKey string) (*nostr.Event, e
 		"This key continues the identity of the key it names.")
 }
 
-func summary(v RevokeValue) string {
-	if v.Successor == "" {
-		return "This key is revoked."
+func summary(v RevokeValue, since int64) string {
+	s := "This key is revoked."
+	if v.Successor != "" {
+		s = "This key is revoked; its identity continues under another key."
 	}
-	return "This key is revoked; its identity continues under another key."
+	if since > 0 {
+		s += fmt.Sprintf(" It is considered compromised since Bitcoin block %d: what it signed from then doesn't count.", since)
+	}
+	return s
 }
 
 // ParseRevoke decodes a verified key_revoke claim.

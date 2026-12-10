@@ -49,6 +49,44 @@ type Step struct {
 	Successor     string // for Pending and Final
 	Candidates    []Candidate
 	RevokedHeight int64 // earliest proven revocation height; 0 = unproven or not revoked
+	// CompromisedSince is the earliest since_block (D004) among the
+	// revocations that count; 0 = none named.
+	CompromisedSince int64
+}
+
+// Cutoff is the block from which the key's claims stop counting: the
+// revocation's proven height, or the block it was marked compromised
+// since if that's earlier. 0 means no proven cutoff (not revoked, or
+// the revocation isn't proven yet, in which case nothing is ordered).
+func (s Step) Cutoff() int64 {
+	if s.RevokedHeight == 0 {
+		return 0
+	}
+	if s.CompromisedSince > 0 && s.CompromisedSince < s.RevokedHeight {
+		return s.CompromisedSince
+	}
+	return s.RevokedHeight
+}
+
+// Before explains whether a claim proven at height counts given this
+// step: "" with ok when it was made in time, else why not. Only for a
+// revoked step.
+func (s Step) Before(height int64) (ok bool, why string) {
+	cut := s.Cutoff()
+	switch {
+	case s.RevokedHeight == 0:
+		return false, "the key has been revoked; the revocation isn't timestamped yet, so the order can't be checked"
+	case height == 0:
+		return false, "the key was later revoked, and nothing timestamps this claim before that"
+	case height < cut && cut < s.RevokedHeight:
+		return true, fmt.Sprintf("timestamped at block %d, before block %d, from which the key was marked compromised", height, cut)
+	case height < cut:
+		return true, fmt.Sprintf("timestamped at block %d, before the key was revoked at block %d", height, cut)
+	case cut < s.RevokedHeight:
+		return false, fmt.Sprintf("timestamped at block %d, after the key was marked compromised from block %d (revoked at block %d)", height, cut, s.RevokedHeight)
+	default:
+		return false, fmt.Sprintf("timestamped at block %d, not before the key's revocation at block %d", height, cut)
+	}
 }
 
 // Result is the whole chain from the key asked about.
@@ -239,6 +277,7 @@ func (r Resolver) step(ctx context.Context, key string, tip int64) (Step, error)
 		v, _ := ParseRevoke(sr.c)
 		revoked = true
 		st.RevokedHeight = minProven(st.RevokedHeight, h.of(sr.id))
+		st.CompromisedSince = minProven(st.CompromisedSince, sr.c.SinceBlock)
 		if v.Successor != "" {
 			sources[v.Successor] = append(sources[v.Successor], src{h.of(sr.id), "self"})
 		}
@@ -256,10 +295,12 @@ func (r Resolver) step(ctx context.Context, key string, tip int64) (Step, error)
 			continue
 		}
 		perGuardian := map[string]int64{} // guardian -> lowest proven height (0 = unproven)
+		sinceBy := map[string]int64{}     // guardian -> lowest since_block named (0 = none)
 		for _, gr := range claims {
 			if !guardians[gr.c.AttesterKey] {
 				continue
 			}
+			sinceBy[gr.c.AttesterKey] = minProven(sinceBy[gr.c.AttesterKey], gr.c.SinceBlock)
 			hh := h.of(gr.id)
 			if cur, ok := perGuardian[gr.c.AttesterKey]; !ok || (hh > 0 && (cur == 0 || hh < cur)) {
 				perGuardian[gr.c.AttesterKey] = hh
@@ -282,6 +323,18 @@ func (r Resolver) step(ctx context.Context, key string, tip int64) (Step, error)
 			roundHeight = proven[threshold-1]
 		}
 		st.RevokedHeight = minProven(st.RevokedHeight, roundHeight)
+		// A guardian naming block N also agrees to any later cutoff, so
+		// the quorum's cutoff is the threshold-th lowest block named.
+		var named []int64
+		for _, n := range sinceBy {
+			if n > 0 {
+				named = append(named, n)
+			}
+		}
+		if len(named) >= threshold {
+			sort.Slice(named, func(i, j int) bool { return named[i] < named[j] })
+			st.CompromisedSince = minProven(st.CompromisedSince, named[threshold-1])
+		}
 		if k.successor != "" {
 			sources[k.successor] = append(sources[k.successor], src{roundHeight, "guardians:" + k.group})
 		}

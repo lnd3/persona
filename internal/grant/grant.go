@@ -248,6 +248,13 @@ type WithdrawValue struct {
 // grant's capabilities. by must be a grantor up the chain or the
 // grantee; Check enforces that, since only the chain says who's above.
 func NewWithdraw(by identity.Persona, grantEvt *nostr.Event, caps []Capability) (*nostr.Event, error) {
+	return NewWithdrawSince(by, grantEvt, caps, 0)
+}
+
+// NewWithdrawSince is NewWithdraw that also voids what was done under
+// the grant from Bitcoin block since on (D004; 0 for none). It counts
+// only when a grantor makes it: a grantee's since_block is ignored.
+func NewWithdrawSince(by identity.Persona, grantEvt *nostr.Event, caps []Capability, since int64) (*nostr.Event, error) {
 	g, err := ParseGrant(grantEvt)
 	if err != nil {
 		return nil, err
@@ -266,8 +273,11 @@ func NewWithdraw(by identity.Persona, grantEvt *nostr.Event, caps []Capability) 
 		}
 		what = joinCaps(s)
 	}
-	return attestation.New(by, g.Grantee, WithdrawType, string(b),
-		fmt.Sprintf("Withdrawn from grant %s…: %s.", grantEvt.ID[:16], what))
+	sum := fmt.Sprintf("Withdrawn from grant %s…: %s.", grantEvt.ID[:16], what)
+	if since > 0 {
+		sum += fmt.Sprintf(" Considered compromised since Bitcoin block %d: what was done under it from then doesn't count.", since)
+	}
+	return attestation.NewTagged(by, g.Grantee, WithdrawType, string(b), sum, attestation.SinceBlockTags(since))
 }
 
 // Grant is a parsed, signature-checked grant event.

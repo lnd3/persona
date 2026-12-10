@@ -199,27 +199,32 @@ func TestVerifyRevokedKeyOrdering(t *testing.T) {
 	creator := newKey(t)
 	files := map[string]string{"x": hA}
 	rel := sign(t, creator, value(files))
-	revoked := func(at int64) revocation.Result {
-		return revocation.Result{Steps: []revocation.Step{{Key: creator.PublicKey, State: revocation.Revoked, RevokedHeight: at}}, State: revocation.Revoked}
+	revoked := func(at, since int64) revocation.Result {
+		return revocation.Result{Steps: []revocation.Step{{Key: creator.PublicKey, State: revocation.Revoked, RevokedHeight: at, CompromisedSince: since}}, State: revocation.Revoked}
 	}
 	cases := []struct {
 		name      string
 		releaseAt int64 // 0 = no proof
 		revokedAt int64 // 0 = revocation unproven
+		since     int64 // D004: compromised since; 0 = not named
 		ok        bool
 	}{
-		{"release before revocation", 100, 200, true},
-		{"release same block", 200, 200, false},
-		{"release after revocation", 300, 200, false},
-		{"release unproven", 0, 200, false},
-		{"revocation unproven", 100, 0, false},
+		{"release before revocation", 100, 200, 0, true},
+		{"compromised before the release", 100, 200, 90, false},
+		{"compromised since the release's block", 100, 200, 100, false},
+		{"compromised after the release", 100, 200, 101, true},
+		{"since above the revocation", 100, 200, 500, true},
+		{"release same block", 200, 200, 0, false},
+		{"release after revocation", 300, 200, 0, false},
+		{"release unproven", 0, 200, 0, false},
+		{"revocation unproven", 100, 0, 0, false},
 	}
 	for _, tc := range cases {
 		h := map[string]int64{}
 		if tc.releaseAt > 0 {
 			h[rel.ID] = tc.releaseAt
 		}
-		in := Inputs{Source: fakeSource{[]*nostr.Event{rel}}, Chain: revoked(tc.revokedAt), Heights: heightsOf(h)}
+		in := Inputs{Source: fakeSource{[]*nostr.Event{rel}}, Chain: revoked(tc.revokedAt, tc.since), Heights: heightsOf(h)}
 		rep, err := Verify(context.Background(), in, "persona", "v0.1.1", files)
 		if err != nil {
 			t.Fatal(err)
@@ -229,6 +234,9 @@ func TestVerifyRevokedKeyOrdering(t *testing.T) {
 		}
 		if len(rep.Notes) == 0 {
 			t.Errorf("%s: a revoked creator key must be noted", tc.name)
+		}
+		if tc.since == 90 && !strings.Contains(rep.Signed[0].Why, "marked compromised from block 90") {
+			t.Errorf("%s: should explain the cutoff: %s", tc.name, rep.Signed[0].Why)
 		}
 		if tc.revokedAt == 0 && (len(rep.Signed) != 1 || !strings.Contains(rep.Signed[0].Why, "isn't timestamped yet")) {
 			t.Errorf("%s: should say the revocation can't be ordered yet: %+v", tc.name, rep.Signed)

@@ -30,11 +30,12 @@ type world struct {
 	events  map[string][]*nostr.Event
 	proofs  map[string]Proof
 	revoked map[string]int64 // key -> proven revocation height (0 = unproven)
+	since   map[string]int64 // key -> block it was marked compromised since (D004)
 	block   int64
 }
 
 func newWorld(t *testing.T) *world {
-	return &world{t: t, events: map[string][]*nostr.Event{}, proofs: map[string]Proof{}, revoked: map[string]int64{}, block: 900_000}
+	return &world{t: t, events: map[string][]*nostr.Event{}, proofs: map[string]Proof{}, revoked: map[string]int64{}, since: map[string]int64{}, block: 900_000}
 }
 
 func (w *world) Authored(_ context.Context, k string) ([]*nostr.Event, error) {
@@ -68,9 +69,9 @@ func (w *world) inputs() Inputs {
 			}
 			return out, nil
 		},
-		Revoked: func(_ context.Context, k string) (int64, bool, error) {
+		Revoked: func(_ context.Context, k string) (revocation.Step, bool, error) {
 			h, ok := w.revoked[k]
-			return h, ok, nil
+			return revocation.Step{Key: k, RevokedHeight: h, CompromisedSince: w.since[k]}, ok, nil
 		},
 	}
 }
@@ -361,4 +362,101 @@ func slicesContains(s []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// D004: a grantor's withdrawal "since block N" voids acts from N on,
+// even those made before the withdrawal; the grantee's is ignored.
+func TestWithdrawSince(t *testing.T) {
+	root, build := key(t), key(t)
+	nb, na := window(90)
+	v := Value{Capabilities: []Capability{release("persona")}, NotBefore: nb, NotAfter: na}
+
+	setup := func() (*world, *nostr.Event, *nostr.Event, *nostr.Event) {
+		w := newWorld(t)
+		g := w.grantAccepted(root, build, v)
+		early := w.add(claim(t, build, root.PublicKey, "persona"))
+		w.stamp(early, time.Now()) // block b+1
+		late := w.add(claimTag(t, build, root.PublicKey, "v2"))
+		w.stamp(late, time.Now()) // block b+2, the thief's
+		return w, g, early, late
+	}
+
+	w, g, early, late := setup()
+	n := w.proofs[late.ID].Height
+	wd := w.add(NewWithdrawSince(root, g, nil, n))
+	w.stamp(wd, time.Now())
+	expect(t, w.check(early, root.PublicKey), Valid, "")
+	expect(t, w.check(late, root.PublicKey), Invalid, "withdrawn")
+
+	// Unproven, the withdrawal still voids from N on (it can't help).
+	w, g, early, late = setup()
+	w.add(NewWithdrawSince(root, g, nil, w.proofs[late.ID].Height))
+	expect(t, w.check(late, root.PublicKey), Invalid, "")
+
+	// The grantee's since_block is ignored: it only gives the grant up.
+	w, g, early, late = setup()
+	wd = w.add(NewWithdrawSince(build, g, nil, 1))
+	w.stamp(wd, time.Now())
+	expect(t, w.check(early, root.PublicKey), Valid, "")
+	expect(t, w.check(late, root.PublicKey), Valid, "")
+
+	// A since_block above the withdrawal's own block changes nothing.
+	w, g, early, late = setup()
+	wd = w.add(NewWithdrawSince(root, g, nil, w.block+100))
+	w.stamp(wd, time.Now())
+	expect(t, w.check(late, root.PublicKey), Valid, "")
+}
+
+// D004 down a chain: the root withdraws the middle grant since N, and
+// the leaf's acts from N on stop counting, though the leaf's own grant
+// was made before N and wasn't touched.
+func TestWithdrawSinceChain(t *testing.T) {
+	root, mid, leaf := key(t), key(t), key(t)
+	nb, na := window(90)
+	upper := Value{Capabilities: []Capability{{Can: GrantType}, release("persona")}, NotBefore: nb, NotAfter: na}
+	lower := Value{Capabilities: []Capability{release("persona")}, NotBefore: nb, NotAfter: na - 86400}
+	w := newWorld(t)
+	g1 := w.grantAccepted(root, mid, upper)
+	w.grantAccepted(mid, leaf, lower)
+	early := w.add(claim(t, leaf, root.PublicKey, "persona"))
+	w.stamp(early, time.Now())
+	late := w.add(claimTag(t, leaf, root.PublicKey, "v2"))
+	w.stamp(late, time.Now())
+	wd := w.add(NewWithdrawSince(root, g1, nil, w.proofs[late.ID].Height))
+	w.stamp(wd, time.Now())
+	expect(t, w.check(early, root.PublicKey), Valid, "")
+	expect(t, w.check(late, root.PublicKey), Invalid, "since block")
+
+	// The mid key (likelier stolen than the root) can't do this to g1.
+	w = newWorld(t)
+	g1 = w.grantAccepted(root, mid, upper)
+	w.grantAccepted(mid, leaf, lower)
+	early = w.add(claim(t, leaf, root.PublicKey, "persona"))
+	w.stamp(early, time.Now())
+	wd = w.add(NewWithdrawSince(mid, g1, nil, 1))
+	w.stamp(wd, time.Now())
+	expect(t, w.check(early, root.PublicKey), Valid, "")
+}
+
+// D004 for a revoked signer: the cutoff is the block it was marked
+// compromised since, when that's before the revocation.
+func TestRevokedSince(t *testing.T) {
+	root, build := key(t), key(t)
+	nb, na := window(90)
+	v := Value{Capabilities: []Capability{release("persona")}, NotBefore: nb, NotAfter: na}
+	w := newWorld(t)
+	w.grantAccepted(root, build, v)
+	c := w.add(claim(t, build, root.PublicKey, "persona"))
+	w.stamp(c, time.Now())
+	h := w.proofs[c.ID].Height
+	w.revoked[build.PublicKey] = h + 10
+	expect(t, w.check(c, root.PublicKey), Valid, "")
+	w.since[build.PublicKey] = h
+	expect(t, w.check(c, root.PublicKey), Invalid, "marked compromised from block")
+	w.since[build.PublicKey] = h + 1
+	expect(t, w.check(c, root.PublicKey), Valid, "")
+}
+
+func claimTag(t *testing.T, signer identity.Persona, root, tag string) (*nostr.Event, error) {
+	return attestation.New(signer, root, releaseType, `{"app":"persona","tag":"`+tag+`"}`, "release")
 }

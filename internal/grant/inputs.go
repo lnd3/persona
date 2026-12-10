@@ -17,7 +17,11 @@ import (
 // answer is Pending.
 func FromResolver(r revocation.Resolver, tip int64) Inputs {
 	var mu sync.Mutex
-	revoked := map[string][2]int64{} // key -> {height, revoked 0/1}
+	type rev struct {
+		st      revocation.Step
+		revoked bool
+	}
+	revoked := map[string]rev{}
 	return Inputs{
 		Source: r.Source,
 		Proven: func(ctx context.Context, ids []string) (map[string]Proof, error) {
@@ -39,25 +43,24 @@ func FromResolver(r revocation.Resolver, tip int64) Inputs {
 			}
 			return out, nil
 		},
-		Revoked: func(ctx context.Context, key string) (int64, bool, error) {
+		Revoked: func(ctx context.Context, key string) (revocation.Step, bool, error) {
 			mu.Lock()
 			v, ok := revoked[key]
 			mu.Unlock()
 			if ok {
-				return v[0], v[1] == 1, nil
+				return v.st, v.revoked, nil
 			}
 			res, err := r.Resolve(ctx, key)
 			if err != nil {
-				return 0, false, err
+				return revocation.Step{}, false, err
 			}
-			v = [2]int64{0, 0}
 			if len(res.Steps) > 0 && res.Steps[0].State != revocation.Active {
-				v = [2]int64{res.Steps[0].RevokedHeight, 1}
+				v = rev{res.Steps[0], true}
 			}
 			mu.Lock()
 			revoked[key] = v
 			mu.Unlock()
-			return v[0], v[1] == 1, nil
+			return v.st, v.revoked, nil
 		},
 	}
 }

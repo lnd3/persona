@@ -302,3 +302,67 @@ func TestClaimValidation(t *testing.T) {
 		t.Fatal("guardian revoke without group allowed")
 	}
 }
+
+// D004: a self-revocation's since_block becomes the step's cutoff when
+// it's earlier than the revocation; the lowest one wins.
+func TestCompromisedSince(t *testing.T) {
+	w := newWorld(t)
+	k := key(t)
+	e := w.src.add(NewSelfRevokeSince(k, "", ReasonCompromised, tip-9000))
+	w.prove(e, tip-5000)
+	st := w.resolve(k.PublicKey, true).Steps[0]
+	if st.CompromisedSince != tip-9000 || st.Cutoff() != tip-9000 {
+		t.Fatalf("step %+v cutoff %d", st, st.Cutoff())
+	}
+	if ok, _ := st.Before(tip - 9001); !ok {
+		t.Fatal("a claim before the cutoff should count")
+	}
+	if ok, why := st.Before(tip - 9000); ok || why == "" {
+		t.Fatal("a claim at the cutoff must not count")
+	}
+	// A later, lower one wins; one above the revocation changes nothing.
+	w.src.add(NewSelfRevokeSince(k, "", ReasonCompromised, tip-9500))
+	if c := w.resolve(k.PublicKey, true).Steps[0].Cutoff(); c != tip-9500 {
+		t.Fatalf("cutoff %d, want the lowest since_block", c)
+	}
+	w2 := newWorld(t)
+	e = w2.src.add(NewSelfRevokeSince(k, "", ReasonCompromised, tip-100))
+	w2.prove(e, tip-5000)
+	if c := w2.resolve(k.PublicKey, true).Steps[0].Cutoff(); c != tip-5000 {
+		t.Fatalf("cutoff %d, want the revocation's height", c)
+	}
+}
+
+// An older reader decodes claim_value strictly; the since_block must
+// stay out of it, so a revocation carrying one still parses.
+func TestSinceBlockIsATag(t *testing.T) {
+	k := key(t)
+	e, err := NewSelfRevokeSince(k, "", ReasonCompromised, 123)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := e.Tags.Find("claim_value").Value(); v != `{"successor":"","reason":"compromised","group":"","nonce":""}` {
+		t.Fatalf("claim_value changed: %s", v)
+	}
+	if got := e.Tags.Find("since_block").Value(); got != "123" {
+		t.Fatalf("since_block tag %q", got)
+	}
+}
+
+// A guardian quorum's cutoff is the threshold-th lowest block named:
+// one guardian alone can't void the key's past.
+func TestGuardianSince(t *testing.T) {
+	w := newWorld(t)
+	k0 := key(t)
+	g1, g2, g3 := key(t), key(t), key(t)
+	designate(t, w, k0, 2, "aa11", g1, g2, g3)
+	e1 := w.src.add(NewGuardianRevokeSince(g1, k0.PublicKey, "", ReasonCompromised, "aa11", "0f0f", 1))
+	e2 := w.src.add(NewGuardianRevokeSince(g2, k0.PublicKey, "", ReasonCompromised, "aa11", "0f0f", tip-8000))
+	e3 := w.src.add(NewGuardianRevoke(g3, k0.PublicKey, "", ReasonCompromised, "aa11", "0f0f"))
+	for _, e := range []*nostr.Event{e1, e2, e3} {
+		w.prove(e, tip-5000)
+	}
+	if c := w.resolve(k0.PublicKey, true).Steps[0].Cutoff(); c != tip-8000 {
+		t.Fatalf("cutoff %d, want %d", c, tip-8000)
+	}
+}

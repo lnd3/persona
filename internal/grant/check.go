@@ -3,11 +3,13 @@ package grant
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
 
 	"github.com/lnd3/persona/internal/attestation"
+	"github.com/lnd3/persona/internal/revocation"
 )
 
 // Source supplies public events; revocation.RelaySource satisfies it.
@@ -29,9 +31,10 @@ type Inputs struct {
 	// Proven returns a Proof for each of ids that has one; ids without
 	// one are absent.
 	Proven func(ctx context.Context, ids []string) (map[string]Proof, error)
-	// Revoked says whether key has been revoked (D002) and at what
-	// proven height (0: revoked, but the revocation isn't proven yet).
-	Revoked func(ctx context.Context, key string) (height int64, revoked bool, err error)
+	// Revoked says whether key has been revoked (D002), and if so the
+	// resolver's step for it: its proven revocation height (0: not
+	// proven yet) and the block it was marked compromised since (D004).
+	Revoked func(ctx context.Context, key string) (st revocation.Step, revoked bool, err error)
 }
 
 // Status is Check's verdict.
@@ -76,8 +79,12 @@ type Result struct {
 //   - a withdrawal counts unless both it and the act are proven and the
 //     act is in an earlier block (the same block: the withdrawal wins);
 //     withdrawals by the grantee or any grantor up the chain count;
+//   - a withdrawal by a grantor (not the grantee) may name a since_block
+//     (D004): then every act at or below that grant must be proven
+//     before that block too, or it fails;
 //   - no key on the chain was revoked before the act it signed (proven
-//     earlier, or it fails: D002 fails closed).
+//     earlier, or it fails: D002 fails closed), counting from the block
+//     it was marked compromised since, if that's earlier (D004).
 //
 // At most MaxDepth grants. The first Valid chain wins; otherwise a
 // Pending one; otherwise the first chain's reason.
@@ -243,20 +250,15 @@ func (ck *checker) direct(ctx context.Context, evt *nostr.Event, root string) (S
 
 // revokedBefore says why key's revocation rules out act, or "".
 func (ck *checker) revokedBefore(ctx context.Context, key string, act *nostr.Event, proofs map[string]Proof) (string, error) {
-	h, revoked, err := ck.in.Revoked(ctx, key)
+	st, revoked, err := ck.in.Revoked(ctx, key)
 	if err != nil || !revoked {
 		return "", err
 	}
-	p, ok := proofs[act.ID]
-	switch {
-	case h == 0:
-		return fmt.Sprintf("key %s… has been revoked, and the revocation isn't timestamped yet, so its order can't be checked", key[:12]), nil
-	case !ok:
-		return fmt.Sprintf("key %s… was revoked, and nothing proves %s… came first", key[:12], act.ID[:12]), nil
-	case p.Height >= h:
-		return fmt.Sprintf("%s… is timestamped at block %d, not before key %s…'s revocation at block %d", act.ID[:12], p.Height, key[:12], h), nil
+	ok, why := st.Before(proofs[act.ID].Height)
+	if ok {
+		return "", nil
 	}
-	return "", nil
+	return fmt.Sprintf("%s… by key %s…: %s", act.ID[:12], key[:12], why), nil
 }
 
 // judge applies every rule to one chain. p[0] is the grant the signer
@@ -273,6 +275,7 @@ func (ck *checker) judge(ctx context.Context, evt *nostr.Event, c attestation.Cl
 	// Withdrawals of any grant on the chain, by its grantee or any
 	// grantor at or above it.
 	withdrawn := map[string][]*nostr.Event{} // grant id -> withdrawal events
+	since := map[string][]*nostr.Event{}     // grant id -> a grantor's withdrawals naming a since_block
 	ids := []string{top.Event.ID}
 	for _, a := range acts {
 		ids = append(ids, a.ID)
@@ -291,6 +294,11 @@ func (ck *checker) judge(ctx context.Context, evt *nostr.Event, c attestation.Cl
 				if w, ok := withdrawal(e); ok && w.Grant == l.grant.Event.ID && e.Tags.Find("p").Value() == l.grant.Grantee {
 					withdrawn[w.Grant] = append(withdrawn[w.Grant], e)
 					ids = append(ids, e.ID)
+					// The grantee may give a grant up, but not void its
+					// past: that's for those who gave it (D004).
+					if who != l.grant.Grantee && attestation.SinceBlock(e) > 0 {
+						since[w.Grant] = append(since[w.Grant], e)
+					}
 				}
 			}
 		}
@@ -314,7 +322,11 @@ func (ck *checker) judge(ctx context.Context, evt *nostr.Event, c attestation.Cl
 		for _, w := range withdrawn[g.Event.ID] {
 			wp, wok := proofs[w.ID]
 			ap, aok := proofs[act.ID]
-			if wok && aok && ap.Height < wp.Height {
+			cut := wp.Height
+			if slices.Contains(since[g.Event.ID], w) {
+				cut = min(cut, attestation.SinceBlock(w))
+			}
+			if wok && aok && ap.Height < cut {
 				continue // the act came first
 			}
 			wv, _ := withdrawal(w)
@@ -337,6 +349,23 @@ func (ck *checker) judge(ctx context.Context, evt *nostr.Event, c attestation.Cl
 			caps = left
 		}
 		eff := Value{Capabilities: caps}
+
+		// A whole grant withdrawn since block N takes every act below it
+		// from N on with it, sub-grants' acts included.
+		for _, w := range since[g.Event.ID] {
+			if wv, _ := withdrawal(w); len(wv.Capabilities) > 0 {
+				continue // a partial one only narrows this hop, above
+			}
+			n := attestation.SinceBlock(w)
+			if wp, ok := proofs[w.ID]; ok && wp.Height < n {
+				n = wp.Height
+			}
+			for j := 0; j < i; j++ {
+				if ap, ok := proofs[acts[j].ID]; !ok || ap.Height >= n {
+					return Invalid, fmt.Sprintf("grant %q was withdrawn since block %d, and nothing timestamps %s… before that", label, n, acts[j].ID[:12]), nil
+				}
+			}
+		}
 
 		// What the act needed from it.
 		if i == 0 {

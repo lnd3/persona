@@ -114,7 +114,8 @@ func ComputeResolved(ctx context.Context, fetch EdgeFetcher, resolve KeyResolver
 
 // ScoreResolved is Score with revocation honoured: a claim whose
 // attester is revoked counts only if proven (OTS, event id -> block
-// height in proven) to predate the revocation's earliest proven height.
+// height in proven) to predate the revocation's earliest proven height,
+// or the block it was marked compromised since (D004) if earlier.
 // created_at can't be used for this: the thief chooses it.
 func ScoreResolved(events []*nostr.Event, r Resolved, proven map[string]int64) map[string][]ScoredClaim {
 	var kept []*nostr.Event
@@ -125,7 +126,7 @@ func ScoreResolved(events []*nostr.Event, r Resolved, proven map[string]int64) m
 		}
 		if st, ok := r.Steps[claim.AttesterKey]; ok && st.State != revocation.Active {
 			h := proven[evt.ID]
-			if st.RevokedHeight == 0 || h == 0 || h >= st.RevokedHeight {
+			if ok, _ := st.Before(h); !ok {
 				continue
 			}
 		}

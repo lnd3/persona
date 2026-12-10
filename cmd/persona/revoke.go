@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -24,16 +25,16 @@ import (
 
 const revocationUsage = `
 Revocation and migration (D002):
-  persona migrate [--reason lost|compromised|retired]
+  persona migrate [--reason lost|compromised|retired] [--since-block N]
         make a new key, revoke this one naming it as successor, publish
         both claims, and keep the old key in an encrypted archive file
-  persona revoke [--successor NPUB] [--reason R] [--publish]
+  persona revoke [--successor NPUB] [--reason R] [--since-block N] [--publish]
         revoke this key (self-revocation), optionally naming a successor
   persona successor accept --old NPUB [--publish]
         this key accepts the identity of OLD (a successor must, or
         nobody inherits)
   persona guardian revoke --owner NPUB --group HEX --nonce HEX
-        [--successor NPUB] [--reason R] [--publish]
+        [--successor NPUB] [--reason R] [--since-block N] [--publish]
         as a guardian, add your share to a quorum revocation of OWNER
   persona resolve NPUB [--esplora URL | --no-chain]
         follow NPUB's revocation chain to its current key
@@ -50,12 +51,40 @@ Revocation and migration (D002):
 Published revoke/successor claims are timestamped automatically; run
 'persona ots upgrade' later to publish the proofs. Until a proof is
 published, readers can't place the claim in time.
+
+--since-block N marks the key compromised from Bitcoin block N: what it
+signed from then on stops counting, your own claims included (re-sign
+those with the new key). 'persona watch' suggests N. Anyone holding the
+key can do this too, so watch for revocations you didn't make.
 `
 
 func reasonFlag(fs interface {
 	String(string, string, string) *string
 }) *string {
 	return fs.String("reason", "retired", "lost, compromised or retired (informational only)")
+}
+
+// sinceFlag is D004's --since-block.
+func sinceFlag(fs *flag.FlagSet) *int64 {
+	return fs.Int64("since-block", 0, "mark the key compromised from this Bitcoin block: what it signed from then on stops counting, yours included (1 = everything)")
+}
+
+// sinceReason makes --since-block imply --reason compromised unless a
+// reason was given, and warns what it costs.
+func (a *app) sinceReason(fs *flag.FlagSet, since int64, reason *string) error {
+	if since < 0 {
+		return errors.New("--since-block: a block height, 1 or more")
+	}
+	if since == 0 {
+		return nil
+	}
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == "reason" })
+	if !set {
+		*reason = string(revocation.ReasonCompromised)
+	}
+	fmt.Fprintf(a.stderr, "Marking the key compromised since block %d: everything it signed from then on stops counting, your own claims included. Re-sign what you want kept with the new key (persona release sign).\n", since)
+	return nil
 }
 
 // otsDir holds pending timestamps, next to the keystore.
@@ -105,6 +134,7 @@ func (a *app) cmdRevoke(args []string) error {
 	fs := a.flags("revoke", &c)
 	succ := fs.String("successor", "", "npub of the key that continues this identity")
 	reason := reasonFlag(fs)
+	since := sinceFlag(fs)
 	pub := fs.Bool("publish", false, "publish (and timestamp) instead of printing")
 	timeout := fs.Duration("timeout", 20*time.Second, "network timeout")
 	if err := parse(fs, args); err != nil {
@@ -117,11 +147,14 @@ func (a *app) cmdRevoke(args []string) error {
 			return fmt.Errorf("--successor: %w", err)
 		}
 	}
+	if err := a.sinceReason(fs, *since, reason); err != nil {
+		return err
+	}
 	p, err := a.unlock(&c, false)
 	if err != nil {
 		return err
 	}
-	evt, err := revocation.NewSelfRevoke(p, s, revocation.Reason(*reason))
+	evt, err := revocation.NewSelfRevokeSince(p, s, revocation.Reason(*reason), *since)
 	if err != nil {
 		return err
 	}
@@ -166,6 +199,7 @@ func (a *app) cmdGuardian(args []string) error {
 	nonce := fs.String("nonce", "", "this round's nonce, agreed with the other guardians")
 	succ := fs.String("successor", "", "npub of the owner's new key")
 	reason := reasonFlag(fs)
+	since := sinceFlag(fs)
 	pub := fs.Bool("publish", false, "publish (and timestamp) instead of printing")
 	timeout := fs.Duration("timeout", 20*time.Second, "network timeout")
 	if err := parse(fs, args[1:]); err != nil {
@@ -181,11 +215,14 @@ func (a *app) cmdGuardian(args []string) error {
 			return fmt.Errorf("--successor: %w", err)
 		}
 	}
+	if err := a.sinceReason(fs, *since, reason); err != nil {
+		return err
+	}
 	p, err := a.unlock(&c, false)
 	if err != nil {
 		return err
 	}
-	evt, err := revocation.NewGuardianRevoke(p, o, s, revocation.Reason(*reason), strings.ToLower(*group), strings.ToLower(*nonce))
+	evt, err := revocation.NewGuardianRevokeSince(p, o, s, revocation.Reason(*reason), strings.ToLower(*group), strings.ToLower(*nonce), *since)
 	if err != nil {
 		return err
 	}
@@ -200,8 +237,12 @@ func (a *app) cmdMigrate(args []string) error {
 	var c common
 	fs := a.flags("migrate", &c)
 	reason := reasonFlag(fs)
+	since := sinceFlag(fs)
 	timeout := fs.Duration("timeout", 20*time.Second, "network timeout")
 	if err := parse(fs, args); err != nil {
+		return err
+	}
+	if err := a.sinceReason(fs, *since, reason); err != nil {
 		return err
 	}
 	s, err := a.store(&c)
@@ -228,7 +269,7 @@ func (a *app) cmdMigrate(args []string) error {
 	if err != nil {
 		return err
 	}
-	rev, err := revocation.NewSelfRevoke(cur.Persona, next.PublicKey, revocation.Reason(*reason))
+	rev, err := revocation.NewSelfRevokeSince(cur.Persona, next.PublicKey, revocation.Reason(*reason), *since)
 	if err != nil {
 		return err
 	}

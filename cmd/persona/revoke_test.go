@@ -120,3 +120,26 @@ func TestMigrateStoresKeysBeforePublishing(t *testing.T) {
 		t.Fatalf("generation-2 archive missing: %v", err)
 	}
 }
+
+func TestRevokeSinceBlock(t *testing.T) {
+	h := newHarness(t)
+	h.init()
+	out, errOut, err := h.run("test passphrase\n", "revoke", "--since-block", "871100")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := attestation.Verify(parseEvent(t, out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := revocation.ParseRevoke(c)
+	if err != nil || c.SinceBlock != 871100 || v.Reason != revocation.ReasonCompromised {
+		t.Fatalf("since %d reason %q err %v", c.SinceBlock, v.Reason, err)
+	}
+	if !strings.Contains(errOut, "your own claims included") {
+		t.Fatalf("no warning: %s", errOut)
+	}
+	if _, _, err := h.run("test passphrase\n", "revoke", "--since-block", "-1"); err == nil {
+		t.Fatal("negative block accepted")
+	}
+}

@@ -31,9 +31,11 @@ Grants (D003: time-limited capabilities, accepted by the grantee, withdrawable):
                                      acceptance is signed and published too.
   persona grant accept (FILE | --id ID) [--publish]
                                      accept a grant made to you (--as picks which key)
-  persona grant withdraw --id GRANT-ID [--can CAP ...] [--publish]
+  persona grant withdraw --id GRANT-ID [--can CAP ...] [--since-block N] [--publish]
                                      take back some (--can) or all of a grant; the grantor,
-                                     any grantor above it, or the grantee may
+                                     any grantor above it, or the grantee may. A grantor's
+                                     --since-block N also voids what was signed under it
+                                     from block N on (a stolen build key)
   persona grant check (FILE | --id ID) --root NPUB [--json] [--esplora URL] [--no-chain]
                                      does this signed claim count as ROOT's?
   persona grant list                 grants this key gave and holds (--as picks the key)
@@ -216,8 +218,12 @@ func (a *app) grantWithdraw(args []string) error {
 	timeout := fs.Duration("timeout", 30*time.Second, "network timeout")
 	var caps multi
 	fs.Var(&caps, "can", "withdraw only this capability (repeatable); none means all")
+	since := fs.Int64("since-block", 0, "also void what was done under it from this Bitcoin block on, even before now (grantors only; 1 = everything)")
 	if err := parse(fs, args); err != nil {
 		return err
+	}
+	if *since < 0 {
+		return errors.New("--since-block: a block height, 1 or more")
 	}
 	g, stdinBusy, err := a.eventArg(&c, fs, *id, *timeout)
 	if err != nil {
@@ -235,7 +241,13 @@ func (a *app) grantWithdraw(args []string) error {
 	if err != nil {
 		return err
 	}
-	w, err := grant.NewWithdraw(p, g, cs)
+	if *since > 0 {
+		if p.PublicKey == g.Tags.Find("p").Value() {
+			return errors.New("--since-block: only a grantor can void what was done under a grant; as its holder you can give it up (without --since-block)")
+		}
+		fmt.Fprintf(a.stderr, "Withdrawing since block %d: everything signed under this grant (and grants below it) from then on stops counting, releases you signed included. Re-sign what you want kept.\n", *since)
+	}
+	w, err := grant.NewWithdrawSince(p, g, cs, *since)
 	if err != nil {
 		return err
 	}

@@ -12,9 +12,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nbd-wtf/go-nostr"
+
 	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/ots"
 	"github.com/lnd3/persona/internal/release"
+	"github.com/lnd3/persona/internal/revocation"
 )
 
 const releaseUsage = `
@@ -25,6 +28,11 @@ Releases (creator-signed; hearth's org.cinderapps.hearth.software.release):
                                      (or, with --for, for a creator who granted you that);
                                      --publish also timestamps it (run 'persona ots upgrade'
                                      later), which keeps it valid if your key is revoked
+  persona release resign --from NPUB --app APP --tag TAG [--tag TAG ...] [--for NPUB] [--publish]
+                                     sign again, with this key, releases that key FROM signed
+                                     on this computer (after FROM was revoked or its grant
+                                     withdrawn since a block); claims FROM made elsewhere
+                                     are never copied
   persona release verify --creator NPUB [--creator NPUB ...] [--need N]
          --app APP --tag TAG (--dir DIR | FILE ...) [--esplora URL] [--no-chain] [--json]
                                      check downloaded files against the creator's signed
@@ -49,8 +57,10 @@ func (a *app) cmdRelease(args []string) error {
 		return a.cmdReleaseSign(args[1:])
 	case "verify":
 		return a.cmdReleaseVerify(args[1:])
+	case "resign":
+		return a.cmdReleaseResign(args[1:])
 	default:
-		return fmt.Errorf("unknown release command %q (sign or verify)", args[0])
+		return fmt.Errorf("unknown release command %q (sign, resign or verify)", args[0])
 	}
 }
 
@@ -127,6 +137,130 @@ func (a *app) cmdReleaseSign(args []string) error {
 		fmt.Fprintf(a.stderr, "Signed for %s; it counts as theirs only while a grant you accepted allows it.\n", npubOf(creator))
 	}
 	return a.emit(&c, evt, *pub, *timeout)
+}
+
+// knownHere is every event id a key on this computer signed or
+// timestamped (ots.Known over the keyring's folders).
+func (a *app) knownHere(c *common) map[string]bool {
+	known := map[string]bool{}
+	add := func(dir string) {
+		for id := range ots.Known(dir) {
+			known[id] = true
+		}
+	}
+	if dir, err := a.otsDir(c); err == nil {
+		add(dir)
+	}
+	if r, err := a.ring(c); err == nil {
+		entries, _ := r.List()
+		for _, e := range entries {
+			add(filepath.Join(filepath.Dir(e.Path), "ots"))
+		}
+	}
+	return known
+}
+
+// cmdReleaseResign re-signs, with the acting key, releases an older key
+// signed (D004: after marking it compromised since a block, the owner's
+// own claims from then on stop counting too). Only claims this computer
+// signed are copied: one the old key made elsewhere may be the thief's.
+func (a *app) cmdReleaseResign(args []string) error {
+	var c common
+	fs := a.flags("release resign", &c)
+	from := fs.String("from", "", "the old key (npub) whose releases to sign again")
+	appName := fs.String("app", "", "app name")
+	forCreator := fs.String("for", "", "sign for this creator (npub) under a grant; default: the old key's claims' creator must be you")
+	pub := fs.Bool("publish", false, "publish and timestamp the claims as well as printing them")
+	timeout := fs.Duration("timeout", 60*time.Second, "network timeout")
+	var tags multi
+	fs.Var(&tags, "tag", "release tag (repeatable)")
+	if err := parse(fs, args); err != nil {
+		return err
+	}
+	if *from == "" || *appName == "" || len(tags) == 0 {
+		return errors.New("usage: persona release resign --from NPUB --app APP --tag TAG [--tag TAG ...] [--for NPUB] [--publish]")
+	}
+	old, err := parsePublic(*from)
+	if err != nil {
+		return fmt.Errorf("--from: %w", err)
+	}
+	p, err := a.unlock(&c, false)
+	if err != nil {
+		return err
+	}
+	if p.PublicKey == old {
+		return errors.New("--from is the key you're signing with; re-sign with the new key (--as)")
+	}
+	creator := p.PublicKey
+	if *forCreator != "" {
+		if creator, err = parsePublic(*forCreator); err != nil {
+			return fmt.Errorf("--for: %w", err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
+	evs, err := revocation.RelaySource{URLs: c.relayList()}.Authored(ctx, old)
+	if err != nil {
+		return err
+	}
+	known := a.knownHere(&c)
+	failed := 0
+	for _, tag := range tags {
+		v, elsewhere, why := resignValue(evs, old, creator, *appName, tag, known)
+		if why != "" {
+			fmt.Fprintf(a.stderr, "%s %s: %s\n", *appName, tag, why)
+			failed++
+			continue
+		}
+		if elsewhere > 0 {
+			fmt.Fprintf(a.stderr, "%s %s: ignoring %d claim(s) by that key made elsewhere\n", *appName, tag, elsewhere)
+		}
+		evt, err := release.NewFor(p, creator, v)
+		if err != nil {
+			return err
+		}
+		if err := a.emit(&c, evt, *pub, *timeout); err != nil {
+			return err
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d tag(s) not re-signed", failed, len(tags))
+	}
+	return nil
+}
+
+// resignValue picks the release value to sign again for app and tag:
+// the one in old's claims that this computer signed (known), for old
+// itself or creator. why says why there's none to copy.
+func resignValue(evs []*nostr.Event, old, creator, app, tag string, known map[string]bool) (v release.Value, elsewhere int, why string) {
+	var vals []release.Value
+	for _, e := range evs {
+		cl, val, err := release.Parse(e)
+		if err != nil || cl.AttesterKey != old || val.App != app || val.Tag != tag {
+			continue
+		}
+		if cl.SubjectKey != old && cl.SubjectKey != creator {
+			continue
+		}
+		if !known[e.ID] {
+			elsewhere++
+			continue
+		}
+		vals = append(vals, val)
+	}
+	switch {
+	case len(vals) == 0 && elsewhere > 0:
+		return v, elsewhere, fmt.Sprintf("%d claim(s) by that key, none signed on this computer; sign it again from its release folder (persona release sign --dir)", elsewhere)
+	case len(vals) == 0:
+		return v, 0, "no release claim by that key found"
+	}
+	first, _ := vals[0].Canonical()
+	for _, w := range vals[1:] {
+		if x, _ := w.Canonical(); x != first {
+			return v, elsewhere, "this computer signed different versions of it; sign it again from its release folder"
+		}
+	}
+	return vals[0], elsewhere, ""
 }
 
 func (a *app) cmdReleaseVerify(args []string) error {

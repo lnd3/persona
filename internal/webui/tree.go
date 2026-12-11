@@ -2,7 +2,9 @@ package webui
 
 // The identity tree the page is built around: which of your keys acts
 // for which. A key's place comes from the grants it holds, as found on
-// the relays, so it's the same tree anyone else can see.
+// the relays, so it's the same tree anyone else can see. Nothing about
+// a key's kind is stored: a key sits under the key here it holds its
+// oldest live grant from, and names any other grantors beside it.
 
 import (
 	"context"
@@ -39,6 +41,7 @@ type heldView struct {
 	Withdrawn    bool     `json:"withdrawn"`
 	Expired      bool     `json:"expired"`
 	Stamping     bool     `json:"stamping"`
+	Created      int64    `json:"created"` // the grant's created_at: the oldest live one picks the main parent
 }
 
 // handleTree returns, for each key here whose public key is known, the
@@ -79,7 +82,8 @@ func (s *Server) heldView(n grant.Node, labels map[string]string) heldView {
 	_, until := n.Value.Window()
 	v := heldView{ID: n.Event.ID, From: npub(n.Grantor), FromLabel: labels[n.Grantor], Label: n.Value.Label,
 		NotAfter: until.Format(time.RFC3339), State: n.State(), Active: n.Active(),
-		Withdrawn: n.Withdrawn, Expired: n.Expired, Stamping: s.stamping(n.Event.ID), Capabilities: []string{}}
+		Withdrawn: n.Withdrawn, Expired: n.Expired, Stamping: s.stamping(n.Event.ID), Capabilities: []string{},
+		Created: int64(n.Event.CreatedAt)}
 	for _, c := range n.Value.Capabilities {
 		if !slices.ContainsFunc(n.Partly, c.Equal) {
 			v.Capabilities = append(v.Capabilities, c.String())

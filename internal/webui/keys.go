@@ -35,7 +35,7 @@ func (s *Server) ring() keyring.Ring {
 func (s *Server) entries() []keyring.Entry {
 	var out []keyring.Entry
 	if s.cfg.Keystore.Exists() {
-		out = append(out, keyring.Entry{Label: keyring.Main, Role: keyring.Identity, Path: s.cfg.Keystore.Path,
+		out = append(out, keyring.Entry{Label: keyring.Main, Path: s.cfg.Keystore.Path,
 			PubKey: watch.Current(s.cfg.Keystore.Path)})
 	}
 	all, _ := s.ring().List()
@@ -113,7 +113,6 @@ func (s *Server) watchedKeys() ([]string, error) {
 
 type keyView struct {
 	Label    string `json:"label"`
-	Role     string `json:"role"`
 	Npub     string `json:"npub,omitempty"`
 	Unlocked bool   `json:"unlocked"`
 }
@@ -124,7 +123,6 @@ type stateResp struct {
 	Exists     bool          `json:"exists"`
 	Keys       []keyView     `json:"keys"`
 	Acting     string        `json:"acting"`
-	Role       string        `json:"role,omitempty"`
 	Unlocked   bool          `json:"unlocked"` // the acting key
 	AnyOpen    bool          `json:"any_unlocked"`
 	Npub       string        `json:"npub,omitempty"`
@@ -170,7 +168,7 @@ func (s *Server) state() stateResp {
 	}
 	for _, e := range entries {
 		rec := s.keys[e.Label]
-		v := keyView{Label: e.Label, Role: e.Role, Unlocked: rec != nil}
+		v := keyView{Label: e.Label, Unlocked: rec != nil}
 		pk := e.PubKey
 		if rec != nil {
 			pk = rec.Persona.PublicKey
@@ -181,7 +179,7 @@ func (s *Server) state() stateResp {
 		st.Keys = append(st.Keys, v)
 		st.AnyOpen = st.AnyOpen || rec != nil
 		if e.Label == s.acting {
-			st.Role, st.Npub, st.Keystore = e.Role, v.Npub, e.Path
+			st.Npub, st.Keystore = v.Npub, e.Path
 			if rec != nil {
 				st.Unlocked = true
 				st.Generation = rec.Generation
@@ -237,17 +235,17 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	s.handleState(w, r)
 }
 
-// handleNewKey makes another key: an identity (an organisation, a
-// pseudonym) or a utility key to hold grants. It's unlocked at once. A
-// utility key made under a key here gets its grant in the same step:
-// signed by that key, accepted by the new one.
+// handleNewKey makes another key: on its own (an organisation, a
+// pseudonym) or under a key here (a build machine's key). It's unlocked
+// at once. A key made under another gets its grant in the same step:
+// signed by that key, accepted by the new one. Nothing about its kind
+// is stored: the grant is what puts it under its grantor.
 func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Label      string `json:"label"`
-		Role       string `json:"role"`
 		Passphrase string `json:"passphrase"`
 		SameAs     string `json:"same_as"` // a key whose passphrase this is: checked, so a typo doesn't split them
-		Under      string `json:"under"`   // utility: the key it acts for
+		Under      string `json:"under"`   // the key it acts for, if any
 		Grant      *struct {
 			Can   []string `json:"can"`
 			Days  int      `json:"days"`
@@ -270,8 +268,8 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "\"main\" is your first key's name; pick another")
 		return
 	}
-	if !keyring.ValidLabel(req.Label) || (req.Role != keyring.Identity && req.Role != keyring.Utility) {
-		fail(w, http.StatusBadRequest, "a name of lowercase letters, digits and dashes, and a kind: identity or utility")
+	if !keyring.ValidLabel(req.Label) {
+		fail(w, http.StatusBadRequest, "a name of lowercase letters, digits and dashes")
 		return
 	}
 	if _, taken := s.entry(req.Label); taken {
@@ -284,8 +282,8 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 	var v grant.Value
 	if req.Under != "" {
 		var ok bool
-		if parent, ok = s.entry(req.Under); !ok || req.Role != keyring.Utility || req.Grant == nil {
-			fail(w, http.StatusBadRequest, "only a utility key goes under another key, with a grant saying what it may do")
+		if parent, ok = s.entry(req.Under); !ok || req.Grant == nil {
+			fail(w, http.StatusBadRequest, "a key made under another needs a grant saying what it may do")
 			return
 		}
 		s.mu.Lock()
@@ -314,7 +312,7 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	purpose := identity.PurposeIdentity
-	if req.Role == keyring.Utility {
+	if req.Under != "" {
 		purpose = identity.PurposeUtility
 	}
 	p, err := s.newPersona(purpose)
@@ -323,7 +321,7 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rec := keystore.NewRecord(p)
-	e, err := s.ring().Create(req.Label, req.Role, []byte(req.Passphrase), rec)
+	e, err := s.ring().Create(req.Label, []byte(req.Passphrase), rec)
 	if err != nil {
 		fail(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "keyring: "))
 		return
@@ -391,7 +389,6 @@ func (s *Server) handleImportText(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Text       string `json:"text"`
 		Label      string `json:"label"`
-		Role       string `json:"role"`
 		Passphrase string `json:"passphrase"`
 	}
 	if err := readJSON(r, &req); err != nil || strings.TrimSpace(req.Text) == "" {
@@ -401,12 +398,12 @@ func (s *Server) handleImportText(w http.ResponseWriter, r *http.Request) {
 	first := !s.cfg.Keystore.Exists()
 	switch {
 	case first:
-		req.Label, req.Role = keyring.Main, keyring.Identity
+		req.Label = keyring.Main
 	case req.Label == keyring.Main:
 		fail(w, http.StatusBadRequest, "\"main\" is your first key's name; pick another")
 		return
-	case !keyring.ValidLabel(req.Label) || (req.Role != keyring.Identity && req.Role != keyring.Utility):
-		fail(w, http.StatusBadRequest, "a name of lowercase letters, digits and dashes, and a kind: identity or utility")
+	case !keyring.ValidLabel(req.Label):
+		fail(w, http.StatusBadRequest, "a name of lowercase letters, digits and dashes")
 		return
 	}
 	if _, taken := s.entry(req.Label); taken && !first {
@@ -439,7 +436,7 @@ func (s *Server) handleImportText(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = watch.SaveKeys(s.cfg.Keystore.Path, rec.Persona.PublicKey)
 		e.Label = keyring.Main
-	} else if e, err = s.ring().Create(req.Label, req.Role, []byte(req.Passphrase), rec); err != nil {
+	} else if e, err = s.ring().Create(req.Label, []byte(req.Passphrase), rec); err != nil {
 		fail(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "keyring: "))
 		return
 	}

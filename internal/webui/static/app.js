@@ -118,9 +118,9 @@ function render(st) {
   document.querySelectorAll(".who").forEach((w) => { w.textContent = st.acting; });
   document.querySelectorAll(".avatar").forEach((a) => { a.textContent = initial(st.acting); });
   $("acting-label").textContent = st.acting;
-  $("acting-role").textContent = st.role || "";
+  $("acting-role").textContent = kindOf(st.acting);
   fill($("switch-list"), st.keys.map((k) => {
-    const b = button(k.label + " · " + k.role + (k.unlocked ? "" : " · locked"), () => actAs(k.label), "");
+    const b = button(k.label + " · " + kindOf(k.label) + (k.unlocked ? "" : " · locked"), () => actAs(k.label), "");
     if (k.label === st.acting) b.setAttribute("aria-current", "true");
     const item = li();
     item.append(b);
@@ -146,7 +146,7 @@ function render(st) {
 
 function renderKeyCard(st) {
   $("key-label").textContent = st.acting;
-  $("key-role").textContent = st.role || "";
+  $("key-role").textContent = kindOf(st.acting);
   const lock = $("key-lock");
   lock.textContent = st.unlocked ? "unlocked" : "locked";
   lock.className = "chip " + (st.unlocked ? "ok" : "mute");
@@ -241,38 +241,56 @@ async function refreshTree() {
   renderTree();
 }
 
-// A key goes under each key here that gave it a grant it hasn't lost;
-// identities always stand at the top; anything else that holds nothing
-// from here stands at the top too.
+// Where each key sits comes only from the grants it holds (nothing
+// about a key's kind is stored): under the key here it holds its oldest
+// live grant from (its main parent), with any other grantors named on
+// its row. A key holding nothing live from here stands at the top.
+function placement() {
+  const parents = {};
+  if (!held) return parents;
+  const byLabel = Object.fromEntries(state.keys.map((k) => [k.label, k]));
+  for (const k of state.keys) {
+    const live = (held[k.label] || []).filter((g) => g.active && g.from_label && byLabel[g.from_label] && g.from_label !== k.label)
+      .sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
+    const ps = [];
+    for (const g of live) if (!ps.some((p) => p.label === g.from_label)) ps.push({ label: g.from_label, grant: g });
+    if (ps.length) parents[k.label] = ps;
+  }
+  return parents;
+}
+
+// kindOf describes a key by where it sits: "acts for X", or "identity".
+function kindOf(label) {
+  const ps = placement()[label];
+  return ps ? "acts for " + ps[0].label : "identity";
+}
+
 function renderTree() {
   if (!state || !state.exists) return;
+  $("acting-role").textContent = $("key-role").textContent = kindOf(state.acting);
   const keys = state.keys;
-  const byLabel = Object.fromEntries(keys.map((k) => [k.label, k]));
+  const parents = placement();
   const children = {};
-  const placed = new Set();
-  if (held) {
-    for (const k of keys) {
-      if (k.role === "identity") continue;
-      for (const g of held[k.label] || []) {
-        if (g.from_label && byLabel[g.from_label] && !g.withdrawn && g.from_label !== k.label) {
-          (children[g.from_label] = children[g.from_label] || []).push({ key: k, grant: g });
-          placed.add(k.label);
-        }
-      }
-    }
+  for (const k of keys) {
+    const ps = parents[k.label];
+    if (ps) (children[ps[0].label] = children[ps[0].label] || []).push({ key: k, grant: ps[0].grant, also: ps.slice(1) });
   }
-  const top = keys.filter((k) => k.role === "identity" || !placed.has(k.label));
+  // A loop of grants (A under B under A) would hide its keys; they
+  // stand at the top instead.
+  const shown = new Set();
+  const top = keys.filter((k) => !parents[k.label]);
+  const reach = (l, seen) => { if (seen.has(l)) return; seen.add(l); (children[l] || []).forEach((c) => reach(c.key.label, seen)); };
+  top.forEach((k) => reach(k.label, shown));
+  keys.forEach((k) => { if (!shown.has(k.label)) { top.push(k); reach(k.label, shown); } });
   fill($("tree"), top.map((k) => {
     const item = li();
     if (k.label === state.acting) item.className = "current";
-    item.append(nodeRow(k, null));
+    item.append(nodeRow(k, null, []));
     const sub = subtree(k, children, new Set([k.label]), 1);
-    if (k.role === "identity") {
-      const add = li();
-      add.append(needsKey(button("Utility key under " + k.label, () => openNewKey("utility", k.label), "add-under"), k.label));
-      sub.append(add);
-    }
-    if (sub.children.length) item.append(sub);
+    const add = li();
+    add.append(needsKey(button("New key under " + k.label, () => openNewKey(k.label), "add-under"), k.label));
+    sub.append(add);
+    item.append(sub);
     return item;
   }));
   if (!held) {
@@ -286,7 +304,7 @@ function subtree(k, children, seen, depth) {
   for (const c of children[k.label] || []) {
     if (seen.has(c.key.label) || depth > 4) continue;
     const item = li();
-    item.append(nodeRow(c.key, c.grant));
+    item.append(nodeRow(c.key, c.grant, c.also));
     const next = subtree(c.key, children, new Set([...seen, c.key.label]), depth + 1);
     if (next.children.length) item.append(next);
     ul.append(item);
@@ -303,20 +321,25 @@ function subtree(k, children, seen, depth) {
   return ul;
 }
 
-function nodeRow(k, g) {
+function nodeRow(k, g, also) {
   const row = el("div", null, "node");
   const name = button(k.label, () => actAs(k.label), "name");
   if (k.label === state.acting) name.setAttribute("aria-current", "true");
   name.title = "Act as " + k.label;
   row.append(name);
-  let meta = k.role + " · " + (k.unlocked ? "unlocked" : "locked");
+  let meta = kindOf(k.label) + " · " + (k.unlocked ? "unlocked" : "locked");
   if (g) {
-    meta = k.role + " · " + (g.label || g.capabilities.join(", "));
+    meta = g.label || g.capabilities.join(", ");
     const left = daysLeft(g.not_after);
     if (!g.expired && left >= 0) meta += ", " + left + " days";
   }
   row.append(span(meta, "meta"));
   if (g) row.append(grantChip(g));
+  if (also && also.length) {
+    const chip = span("also acts for " + also.map((p) => p.label).join(", "), "chip mute");
+    chip.title = also.map((p) => p.label + ": " + (p.grant.label || p.grant.capabilities.join(", "))).join("\n");
+    row.append(chip);
+  }
   const n = alertsFor(k);
   if (n) row.append(span(n + " alert" + (n > 1 ? "s" : ""), "chip bad"));
   return row;
@@ -353,7 +376,7 @@ function renderGrants() {
   fill($("grant-rows"), rows);
   $("grant-none").hidden = rows.length > 0;
   document.querySelector("#grants .scroll").hidden = rows.length === 0;
-  $("grant-none").textContent = "None yet. Make a utility key under it, or give a grant to a key elsewhere.";
+  $("grant-none").textContent = "None yet. Make a key under it, or give a grant to a key elsewhere.";
   fill($("grant-up"), grantData.up.length ? grantData.up.map((g) => heldItem(g)) : [li("None. It speaks only for itself.", "muted")]);
 }
 
@@ -557,16 +580,17 @@ function capsForm(box, prefix) {
 const nkCaps = capsForm($("nk-caps"), "nk");
 let nkAbort = null, nkReady = false;
 
-function identities() { return state.keys.filter((k) => k.role === "identity"); }
-
-function openNewKey(role, under) {
-  $("nk-role").value = role;
-  fill($("nk-under"), identities().map((k) => {
+// openNewKey opens the dialog for a key under the key labelled under,
+// or ("") a key of its own.
+function openNewKey(under) {
+  const none = el("option", "nothing: a key of its own");
+  none.value = "";
+  fill($("nk-under"), [none, ...state.keys.map((k) => {
     const o = el("option", k.label + (k.unlocked ? "" : " (locked)"));
     o.value = k.label;
     return o;
-  }));
-  $("nk-under").value = under || (identities().some((k) => k.label === state.acting) ? state.acting : "main");
+  })]);
+  $("nk-under").value = under || "";
   $("nk-label").value = "";
   $("nk-pass").value = $("nk-pass2").value = "";
   nkCaps.reset();
@@ -577,17 +601,16 @@ function openNewKey(role, under) {
   startMix();
 }
 
-function nkParent() { return $("nk-role").value === "utility" ? $("nk-under").value : ""; }
+function nkParent() { return $("nk-under").value; }
 
 function updateNewKey() {
-  const utility = $("nk-role").value === "utility";
   const parent = nkParent();
+  const utility = parent !== "";
   const sameAs = parent || "main";
-  $("newkey-title").textContent = utility ? "New utility key under " + parent : "New identity";
+  $("newkey-title").textContent = utility ? "New key under " + parent : "New identity";
   $("newkey-intro").textContent = utility
-    ? "A key that may act for " + parent + " for named purposes and a limited time. Making it gives the grant too."
-    : "An identity speaks for a person or an organisation: a company, a project, a pseudonym. It can give grants of its own.";
-  $("nk-under-wrap").hidden = !utility;
+    ? "A key that may act for " + parent + " for named purposes and a limited time, such as a build machine's key. Making it gives the grant too."
+    : "An identity speaks for a person or an organisation: a company, a project, a pseudonym. It can give grants of its own. To put it under another key later, give it a grant.";
   $("nk-caps-step").hidden = !utility;
   $("nk-same-text").textContent = "The same as " + sameAs + " (one passphrase unlocks both)";
   const own = document.querySelector("input[name=nk-pp]:checked").value === "own";
@@ -643,20 +666,19 @@ function closeNewKey() {
   $("newkey-dlg").close();
 }
 
-on("nk-role", "change", updateNewKey);
 on("nk-under", "change", updateNewKey);
 document.querySelectorAll("input[name=nk-pp]").forEach((r) => r.addEventListener("change", updateNewKey));
 on("nk-cancel", "click", closeNewKey);
 on("newkey-dlg", "cancel", (ev) => { ev.preventDefault(); closeNewKey(); });
-on("new-identity", "click", () => openNewKey("identity"));
+on("new-identity", "click", () => openNewKey(""));
 
 on("newkey-form", "submit", async (ev) => {
   ev.preventDefault();
   const own = document.querySelector("input[name=nk-pp]:checked").value === "own";
   const pass = $("nk-pass").value;
   if (own && pass !== $("nk-pass2").value) { showDlgError("The two passphrases differ."); return; }
-  const role = $("nk-role").value, under = nkParent();
-  const body = { label: $("nk-label").value.trim(), role, passphrase: pass };
+  const under = nkParent();
+  const body = { label: $("nk-label").value.trim(), passphrase: pass };
   if (!own) body.same_as = under || "main";
   try {
     if (under) { body.under = under; body.grant = nkCaps.get(); }
@@ -951,7 +973,7 @@ on("import-form", "submit", async (ev) => {
   $("im-submit").textContent = "Importing…";
   try {
     const st = await api("/api/keys/import-text", { text: $("im-text").value, label: $("im-label").value.trim(),
-      role: $("im-role").value, passphrase: $("im-pass").value });
+      passphrase: $("im-pass").value });
     importClose();
     $("im-label").value = "";
     showError("");
@@ -991,9 +1013,19 @@ function creatorLines(r, several) {
   if (!r.rebuilds.length) {
     lines.push(li("Rebuilds: nobody has attested rebuilding these files yet.", "muted"));
   } else {
-    lines.push(li("Rebuilds: " + r.agreeing + " attester(s) got the same hashes. You decide whose word counts:"));
-    r.rebuilds.forEach((b) => lines.push(li((b.agrees ? "same — " : "DIFFERS — ") + b.attester +
-      (b.agrees ? "" : " (" + b.differs.join(", ") + ")"), b.agrees ? "ok" : "bad")));
+    // Grouped by the identity each attester answers to (its grants):
+    // five build machines of one person are one group of five.
+    const groups = {};
+    r.rebuilds.forEach((b) => { (groups[b.root] = groups[b.root] || []).push(b); });
+    const n = Object.keys(groups).length;
+    lines.push(li("Reproduced by " + r.agreeing + " attester(s), answering to " + n + " identit" + (n === 1 ? "y" : "ies") +
+      ". You decide whose word counts:"));
+    for (const [root, bs] of Object.entries(groups)) {
+      const name = bs[0].root_label ? bs[0].root_label + " (yours)" : root;
+      if (bs.length > 1 || bs[0].attester !== root) lines.push(li(name + ": " + bs.length + " attester(s)"));
+      bs.forEach((b) => lines.push(li((bs.length > 1 || b.attester !== root ? "  " : "") + (b.agrees ? "same — " : "DIFFERS — ") + b.attester +
+        (b.agrees ? "" : " (" + b.differs.join(", ") + ")"), b.agrees ? "ok" : "bad")));
+    }
   }
   r.notes.forEach((n) => lines.push(li("Note: " + n)));
   r.problems.forEach((p) => lines.push(li("Problem: " + p, "bad")));
@@ -1104,7 +1136,7 @@ function requestItem(r) {
   head.append(el("strong", r.site), document.createTextNode(" " + r.what));
   item.append(head);
   if (r.site_named) item.append(el("p", "That's the name the site gave itself.", "muted small"));
-  item.append(signsAs(r.identity, r.role, r.npub, r.kind !== undefined ? "Signs as" : "As"));
+  item.append(signsAs(r.identity, kindOf(r.identity), r.npub, r.kind !== undefined ? "Signs as" : "As"));
   if (r.warning) item.append(el("p", r.warning, "bad"));
   if (r.kind !== undefined) {
     if (r.content) item.append(el("pre", r.content));

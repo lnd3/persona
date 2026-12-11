@@ -250,7 +250,7 @@ func (a *app) cmdMigrate(args []string) error {
 		return err
 	}
 	if !s.Exists() {
-		return keystore.ErrNotFound
+		return a.noKey(&c, s)
 	}
 	pass, err := a.secret("Passphrase: ", c.passphraseFile, false)
 	if err != nil {
@@ -427,7 +427,7 @@ func (a *app) cmdWatch(args []string) error {
 		return err
 	}
 	if !s.Exists() {
-		return keystore.ErrNotFound
+		return a.noKey(&c, s)
 	}
 	pass, err := a.secret("Passphrase: ", c.passphraseFile, false)
 	if err != nil {

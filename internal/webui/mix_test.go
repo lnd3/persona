@@ -67,9 +67,9 @@ func TestKeysFromMovement(t *testing.T) {
 		t.Fatalf("created %v", st)
 	}
 	// Used up: the next key needs new movement.
-	e.post("/api/keys/new", `{"label":"builds","role":"utility","passphrase":"correct horse"}`, 400)
+	e.post("/api/keys/new", `{"label":"builds","passphrase":"correct horse"}`, 400)
 	// A bad name is refused before the movement is used.
-	e.post("/api/keys/new", `{"label":"Bad","role":"utility","passphrase":"correct horse"}`, 400)
+	e.post("/api/keys/new", `{"label":"Bad","passphrase":"correct horse"}`, 400)
 	if w := e.do(http.MethodGet, "/seedmix.js", "", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "seedmix") {
 		t.Fatalf("collector: %d", w.Code)
 	}

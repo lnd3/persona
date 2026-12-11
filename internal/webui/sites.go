@@ -178,7 +178,6 @@ type requestView struct {
 	Warning   string     `json:"warning,omitempty"`
 	CanAlways bool       `json:"can_always"`
 	AlwaysFor string     `json:"always_for,omitempty"` // what "always" would cover, for its button
-	Role      string     `json:"role,omitempty"`       // the signing key's kind
 	Locked    bool       `json:"locked"`
 	Unlocked  bool       `json:"unlocked"` // the identity is unlocked now
 }
@@ -212,9 +211,6 @@ func (s *Server) sitesResp() map[string]any {
 			v.Npub = npub(pk)
 		}
 		_, v.Unlocked = keys.Secret(p.Identity)
-		if e, ok := s.entry(p.Identity); ok {
-			v.Role = e.Role
-		}
 		if p.Event != nil {
 			k := p.Event.Kind
 			v.Kind, v.Content, v.AlwaysFor = &k, p.Event.Content, kindPlural(k)

@@ -159,7 +159,7 @@
             <tbody id="grant-rows"></tbody>
           </table>
         </div>
-        <p id="grant-none" class="muted" hidden>None yet. Make a utility key under it, or give a grant to a key elsewhere.</p>
+        <p id="grant-none" class="muted" hidden>None yet. Make a key under it, or give a grant to a key elsewhere.</p>
         <ul id="grant-results"></ul>
         <h3>Grants held by <span class="who"></span></h3>
         <ul id="grant-up" class="gtree"></ul>
@@ -237,7 +237,6 @@
     <ol class="steps">
       <li>
         <div class="fields">
-          <label>Kind <select id="nk-role"><option value="utility">Utility key</option><option value="identity">Identity</option></select></label>
           <label id="nk-under-wrap">Under <select id="nk-under"></select></label>
           <label class="grow-field">Name <input id="nk-label" spellcheck="false" autocomplete="off" required
             pattern="[a-z0-9][a-z0-9\-]{0,31}" title="lowercase letters, digits and dashes" placeholder="persona-builds"></label>
@@ -324,7 +323,6 @@
     <p class="muted small">Paste the whole block, from -----BEGIN to -----END.</p>
     <textarea id="im-text" rows="10" spellcheck="false" required></textarea>
     <div class="fields" id="im-name">
-      <label>Kind <select id="im-role"><option value="identity">Identity</option><option value="utility">Utility key</option></select></label>
       <label class="grow-field">Name <input id="im-label" spellcheck="false" autocomplete="off"
         pattern="[a-z0-9][a-z0-9\-]{0,31}" title="lowercase letters, digits and dashes"></label>
     </div>

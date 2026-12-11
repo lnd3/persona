@@ -29,31 +29,30 @@ func TestKeyUnderIdentity(t *testing.T) {
 
 	// "The same passphrase as main" is checked, so a typo doesn't leave
 	// two keys that no longer unlock together.
-	e.post("/api/keys/new", `{"label":"cinderapps","role":"identity","passphrase":"correct horsf","same_as":"main"}`, 403)
-	e.post("/api/keys/new", `{"label":"cinderapps","role":"identity","passphrase":"correct horse","same_as":"nobody"}`, 400)
-	e.post("/api/keys/new", `{"label":"cinderapps","role":"identity","passphrase":"correct horse","same_as":"main"}`, 200)
+	e.post("/api/keys/new", `{"label":"cinderapps","passphrase":"correct horsf","same_as":"main"}`, 403)
+	e.post("/api/keys/new", `{"label":"cinderapps","passphrase":"correct horse","same_as":"nobody"}`, 400)
+	e.post("/api/keys/new", `{"label":"cinderapps","passphrase":"correct horse","same_as":"main"}`, 200)
 	if st := e.state(); st.Acting != "cinderapps" {
 		t.Fatalf("a new identity is the one acting: %q", st.Acting)
 	}
 
 	grant := `"grant":{"can":["org.cinderapps.hearth.software.release:app=persona","network.solemn.core.grant"],"days":90,"label":"persona builds"}`
-	// Refused before any key is made: an identity under a key, no grant,
+	// Refused before any key is made: no grant,
 	// a grant with nothing in it, an unknown parent.
-	e.post("/api/keys/new", `{"label":"builds","role":"identity","passphrase":"correct horse","under":"cinderapps",`+grant+`}`, 400)
-	e.post("/api/keys/new", `{"label":"builds","role":"utility","passphrase":"correct horse","under":"cinderapps"}`, 400)
-	e.post("/api/keys/new", `{"label":"builds","role":"utility","passphrase":"correct horse","under":"cinderapps","grant":{"can":[" "]}}`, 400)
-	e.post("/api/keys/new", `{"label":"builds","role":"utility","passphrase":"correct horse","under":"nobody",`+grant+`}`, 400)
+	e.post("/api/keys/new", `{"label":"builds","passphrase":"correct horse","under":"cinderapps"}`, 400)
+	e.post("/api/keys/new", `{"label":"builds","passphrase":"correct horse","under":"cinderapps","grant":{"can":[" "]}}`, 400)
+	e.post("/api/keys/new", `{"label":"builds","passphrase":"correct horse","under":"nobody",`+grant+`}`, 400)
 	// The parent signs the grant, so it must be unlocked.
 	e.post("/api/lock", "{}", 204)
 	e.post("/api/unlock", `{"passphrase":"correct horse","label":"main"}`, 200)
-	e.post("/api/keys/new", `{"label":"builds","role":"utility","passphrase":"correct horse","under":"cinderapps",`+grant+`}`, 403)
+	e.post("/api/keys/new", `{"label":"builds","passphrase":"correct horse","under":"cinderapps",`+grant+`}`, 403)
 	for _, k := range e.state().Keys {
 		if k.Label == "builds" {
 			t.Fatal("a refused request made a key")
 		}
 	}
 	e.post("/api/unlock", `{"passphrase":"correct horse"}`, 200)
-	e.post("/api/keys/new", `{"label":"builds","role":"utility","passphrase":"correct horse","under":"cinderapps",`+grant+`}`, 200)
+	e.post("/api/keys/new", `{"label":"builds","passphrase":"correct horse","under":"cinderapps",`+grant+`}`, 200)
 	if st := e.state(); st.Acting != "cinderapps" {
 		t.Fatalf("after making a key under it, the parent stays acting: %q", st.Acting)
 	}

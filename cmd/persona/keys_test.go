@@ -17,12 +17,19 @@ import (
 // $PERSONA_AS) set, as a real user's machine would have, instead of
 // --keystore.
 func ringRun(t *testing.T, env map[string]string, stdin string, args ...string) (string, string, error) {
-	var out, errb bytes.Buffer
-	a := &app{stdin: strings.NewReader(stdin), stdout: &out, stderr: &errb,
-		getenv: func(k string) string { return env[k] }, workFactor: 10, mix: fastMix,
-		readPassword: func() ([]byte, error) { t.Fatal("unexpected terminal prompt"); return nil, nil }}
+	a, out, errb := ringApp(t, env, stdin)
 	err := a.run(args)
 	return out.String(), errb.String(), err
+}
+
+// ringApp is ringRun's app, for a test that changes it first. Its grant
+// lookups find nothing unless the test sets grantSource.
+func ringApp(t *testing.T, env map[string]string, stdin string) (*app, *bytes.Buffer, *bytes.Buffer) {
+	var out, errb bytes.Buffer
+	a := &app{stdin: strings.NewReader(stdin), stdout: &out, stderr: &errb,
+		getenv: func(k string) string { return env[k] }, workFactor: 10, mix: fastMix, grantSource: &grantEvents{},
+		readPassword: func() ([]byte, error) { t.Fatal("unexpected terminal prompt"); return nil, nil }}
+	return a, &out, &errb
 }
 
 func TestKeys(t *testing.T) {
@@ -50,13 +57,13 @@ func TestKeys(t *testing.T) {
 	}
 
 	var rows []struct {
-		Label, Role, Npub string
+		Label, Npub string
 	}
 	if err := json.Unmarshal([]byte(run("", "keys", "list", "--json")), &rows); err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) != 3 || rows[0].Label != "main" || rows[0].Npub != mainNpub || rows[1].Label != "cinderapps" ||
-		rows[2].Role != "utility" || rows[2].Npub != buildNpub {
+		rows[2].Npub != buildNpub {
 		t.Fatalf("list %+v", rows)
 	}
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
+	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keystore"
 	"github.com/lnd3/persona/internal/relays"
@@ -372,6 +373,32 @@ func TestVerifyRelease(t *testing.T) {
 	v := pv.Creators[0]
 	if !v.OK || v.Creator != cnpub || v.Signed[0].Signer != cnpub || v.Rebuilds[0].Attester != cnpub || v.Agreeing != 1 {
 		t.Fatalf("view: %+v", v)
+	}
+	if v.Rebuilds[0].Root != cnpub {
+		t.Fatalf("an attester with no grants is its own root: %+v", v.Rebuilds[0])
+	}
+
+	// A build machine holding the creator's grant groups under it.
+	builder, _ := identity.New()
+	bnpub, _ := builder.Npub()
+	now := e.s.cfg.Now().Unix()
+	g, _ := grant.NewGrant(creator, builder.PublicKey, grant.Value{Capabilities: []grant.Capability{{Can: grant.GrantType}},
+		NotBefore: now - 60, NotAfter: now + 86400})
+	acc, _ := grant.NewAccept(builder, g)
+	e.src.mu.Lock()
+	e.src.evs = append(e.src.evs, g, acc)
+	e.src.mu.Unlock()
+	plain := e.s.cfg.Verify
+	e.s.cfg.Verify = func(ctx context.Context, c, app, tag string, files map[string]string) (release.Report, error) {
+		rep, err := plain(ctx, c, app, tag, files)
+		rep.Rebuilds = append(rep.Rebuilds, release.Rebuild{Attester: builder.PublicKey, EventID: strings.Repeat("d", 64), Agrees: true})
+		return rep, err
+	}
+	w = e.do(http.MethodPost, "/api/verify-release", body, nil)
+	pv = policyView{}
+	_ = json.Unmarshal(w.Body.Bytes(), &pv)
+	if rb := pv.Creators[0].Rebuilds; len(rb) != 2 || rb[1].Attester != bnpub || rb[1].Root != cnpub {
+		t.Fatalf("builder's root: %+v", rb)
 	}
 
 	// The reader's policy: two creators, each checked; one signing key

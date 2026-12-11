@@ -6,28 +6,38 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
+	"sync"
 	"text/tabwriter"
+	"time"
 
+	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keyring"
 	"github.com/lnd3/persona/internal/keystore"
 )
 
 const keysUsage = `
-Several keys (identities, and utility keys made to hold grants):
-  persona keys list [--json]         the keys on this machine
+Several keys (identities, and keys acting for them through grants):
+  persona keys list [--json] [--local]
+                                     the keys on this machine, each under the key it
+                                     holds its oldest live grant from (asks the relays;
+                                     --local lists them flat)
   persona keys new LABEL [--utility] [--import]
-                                     make (or import) another key, under its own passphrase
+                                     make (or import) another key, under its own
+                                     passphrase; give it a grant to put it under a key
   persona keys export LABEL (--out FILE | --text) [--new-passphrase-file PATH | --keep-passphrase]
                                      copy a key to FILE under a new passphrase (for a
                                      build machine, or a backup); --text (or --out -)
                                      prints it as text to paste into a vault, still encrypted
-  persona keys import (FILE | -) --label LABEL [--utility]
+  persona keys import (FILE | -) --label LABEL
                                      add a key exported from another machine; - reads
                                      pasted text from stdin (give the passphrase with
                                      --passphrase-file unless stdin is a terminal)
@@ -57,6 +67,8 @@ func (a *app) keysList(args []string) error {
 	var c common
 	fs := a.flags("keys list", &c)
 	asJSON := fs.Bool("json", false, "print JSON")
+	local := fs.Bool("local", false, "don't ask the relays which key acts for which: a flat list")
+	timeout := fs.Duration("timeout", 15*time.Second, "network timeout")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
@@ -68,14 +80,27 @@ func (a *app) keysList(args []string) error {
 	if err != nil {
 		return err
 	}
+	var pl placement
+	if !*local {
+		ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+		pl = a.place(ctx, &c, all)
+		cancel()
+	}
 	if *asJSON {
 		type row struct {
 			keyring.Entry
-			Npub string `json:"npub,omitempty"`
+			Npub   string   `json:"npub,omitempty"`
+			Parent string   `json:"parent,omitempty"` // the key it acts for (its oldest live grant)
+			Also   []string `json:"also,omitempty"`   // other keys here it acts for
 		}
 		rows := []row{}
 		for _, e := range all {
-			rows = append(rows, row{e, e.Npub()})
+			ps := pl.parents[e.Label]
+			rw := row{Entry: e, Npub: e.Npub()}
+			if len(ps) > 0 {
+				rw.Parent, rw.Also = ps[0], ps[1:]
+			}
+			rows = append(rows, rw)
 		}
 		b, _ := json.MarshalIndent(rows, "", "  ")
 		fmt.Fprintln(a.stdout, string(b))
@@ -86,14 +111,111 @@ func (a *app) keysList(args []string) error {
 		return nil
 	}
 	tw := tabwriter.NewWriter(a.stdout, 0, 4, 2, ' ', 0)
-	for _, e := range all {
-		n := e.Npub()
+	for _, row := range pl.rows(all) {
+		n := row.e.Npub()
 		if n == "" {
 			n = "(not unlocked on this machine yet)"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", e.Label, e.Role, n)
+		note := ""
+		if ps := pl.parents[row.e.Label]; len(ps) > 1 {
+			note = "also acts for " + strings.Join(ps[1:], ", ")
+		}
+		fmt.Fprintf(tw, "%s%s\t%s\t%s\n", strings.Repeat("  ", row.depth), row.e.Label, n, note)
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	if len(pl.failed) > 0 {
+		fmt.Fprintf(a.stderr, "Couldn't reach the relays for %s, so it may belong under another key.\n", strings.Join(pl.failed, ", "))
+	}
+	return nil
+}
+
+// placement is where each key sits: under the key here it holds its
+// oldest live grant from (D003 §1). Nothing about a key's kind is
+// stored; the grants decide.
+type placement struct {
+	parents map[string][]string // label -> labels it acts for, main parent first
+	failed  []string
+}
+
+// place asks the relays which grants each key holds.
+func (a *app) place(ctx context.Context, c *common, all []keyring.Entry) placement {
+	pl := placement{parents: map[string][]string{}}
+	labels := map[string]string{}
+	for _, e := range all {
+		if e.PubKey != "" {
+			labels[e.PubKey] = e.Label
+		}
+	}
+	if len(labels) < 2 {
+		return pl
+	}
+	src := a.grantSource
+	if src == nil {
+		src = a.resolver(c, "", true).Source
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for pk, label := range labels {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			held, err := grant.Held(ctx, src, pk, time.Now())
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				pl.failed = append(pl.failed, label)
+				return
+			}
+			for _, g := range grant.Parents(held, func(k string) bool { return k != pk && labels[k] != "" }) {
+				pl.parents[label] = append(pl.parents[label], labels[g])
+			}
+		}()
+	}
+	wg.Wait()
+	slices.Sort(pl.failed)
+	return pl
+}
+
+type placedRow struct {
+	e     keyring.Entry
+	depth int
+}
+
+// rows orders the keys as a tree, each once: under its main parent, or
+// at the top. A loop of grants (A under B under A) puts its keys at
+// the top.
+func (pl placement) rows(all []keyring.Entry) []placedRow {
+	children := map[string][]keyring.Entry{}
+	var top []keyring.Entry
+	for _, e := range all {
+		if ps := pl.parents[e.Label]; len(ps) > 0 {
+			children[ps[0]] = append(children[ps[0]], e)
+		} else {
+			top = append(top, e)
+		}
+	}
+	var out []placedRow
+	done := map[string]bool{}
+	var walk func(e keyring.Entry, depth int)
+	walk = func(e keyring.Entry, depth int) {
+		if done[e.Label] {
+			return
+		}
+		done[e.Label] = true
+		out = append(out, placedRow{e, depth})
+		for _, ch := range children[e.Label] {
+			walk(ch, depth+1)
+		}
+	}
+	for _, e := range top {
+		walk(e, 0)
+	}
+	for _, e := range all {
+		walk(e, 0)
+	}
+	return out
 }
 
 func (a *app) keysNew(args []string) error {
@@ -118,20 +240,23 @@ func (a *app) keysNew(args []string) error {
 	if _, err := r.Find(label); err == nil {
 		return fmt.Errorf("there's already a key labelled %q", label)
 	}
-	role, purpose, why := keyring.Identity, identity.PurposeIdentity, "the identity "+label
+	purpose, why := identity.PurposeIdentity, "the key "+label
 	if *utility {
-		role, purpose, why = keyring.Utility, identity.PurposeUtility, "the utility key "+label
+		purpose = identity.PurposeUtility
 	}
 	p, pass, err := a.newKey(&c, *imp, purpose, why)
 	if err != nil {
 		return err
 	}
 	defer clear(pass)
-	e, err := r.Create(label, role, pass, keystore.NewRecord(p))
+	e, err := r.Create(label, pass, keystore.NewRecord(p))
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.stderr, "%s key %q stored, encrypted, in %s\n", role, label, e.Path)
+	fmt.Fprintf(a.stderr, "key %q stored, encrypted, in %s\n", label, e.Path)
+	if *utility {
+		fmt.Fprintf(a.stderr, "Give it a grant (persona grant give --to %s ...) to put it under the key it acts for.\n", e.Npub())
+	}
 	fmt.Fprintln(a.stdout, e.Npub())
 	return nil
 }
@@ -194,9 +319,6 @@ func (a *app) keysExport(args []string) error {
 		fmt.Fprintf(a.stderr, "%s written to %s, encrypted. Import it with `persona keys import %s --label %s`.\n",
 			e.Label, *out, *out, e.Label)
 	}
-	if e.Role == keyring.Identity {
-		fmt.Fprintln(a.stderr, "This is an identity key. A build machine should get a utility key instead (D003).")
-	}
 	return nil
 }
 
@@ -204,12 +326,12 @@ func (a *app) keysImport(args []string) error {
 	var c common
 	fs := a.flags("keys import", &c)
 	label := fs.String("label", "", "the label to keep it under")
-	utility := fs.Bool("utility", false, "a utility key")
+	fs.Bool("utility", false, "ignored: where a key sits comes from its grants (kept for older scripts)")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 || *label == "" {
-		return errors.New("usage: persona keys import (FILE | -) --label LABEL [--utility]")
+		return errors.New("usage: persona keys import (FILE | -) --label LABEL")
 	}
 	var raw []byte
 	var err error
@@ -241,17 +363,13 @@ func (a *app) keysImport(args []string) error {
 	if err != nil {
 		return err
 	}
-	role := keyring.Identity
-	if *utility {
-		role = keyring.Utility
-	}
 	// Kept under the export's passphrase, so a machine's secret store
 	// needs only that one.
-	e, err := r.Create(*label, role, pass, rec)
+	e, err := r.Create(*label, pass, rec)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(a.stderr, "%s key %q stored in %s, under the export's passphrase.\n", role, e.Label, e.Path)
+	fmt.Fprintf(a.stderr, "key %q stored in %s, under the export's passphrase.\n", e.Label, e.Path)
 	fmt.Fprintln(a.stdout, e.Npub())
 	return nil
 }

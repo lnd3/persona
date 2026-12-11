@@ -72,17 +72,16 @@ func (e *env) keyView(label string) keyView {
 func TestSeveralKeys(t *testing.T) {
 	e := newEnv(t)
 	e.login()
-	e.post("/api/keys/new", `{"label":"builds","role":"utility","passphrase":"correct horse"}`, 409) // no main yet
+	e.post("/api/keys/new", `{"label":"builds","passphrase":"correct horse"}`, 409) // no main yet
 	e.post("/api/create", `{"passphrase":"correct horse"}`, 200)
-	e.post("/api/keys/new", `{"label":"main","role":"identity","passphrase":"correct horse"}`, 400)
-	e.post("/api/keys/new", `{"label":"Bad Name","role":"utility","passphrase":"correct horse"}`, 400)
-	e.post("/api/keys/new", `{"label":"builds","role":"wizard","passphrase":"correct horse"}`, 400)
-	e.post("/api/keys/new", `{"label":"builds","role":"utility","passphrase":"correct horse"}`, 200)
-	e.post("/api/keys/new", `{"label":"cinderapps","role":"identity","passphrase":"another passphrase"}`, 200)
-	e.post("/api/keys/new", `{"label":"builds","role":"utility","passphrase":"correct horse"}`, 400) // taken
+	e.post("/api/keys/new", `{"label":"main","passphrase":"correct horse"}`, 400)
+	e.post("/api/keys/new", `{"label":"Bad Name","passphrase":"correct horse"}`, 400)
+	e.post("/api/keys/new", `{"label":"builds","passphrase":"correct horse"}`, 200)
+	e.post("/api/keys/new", `{"label":"cinderapps","passphrase":"another passphrase"}`, 200)
+	e.post("/api/keys/new", `{"label":"builds","passphrase":"correct horse"}`, 400) // taken
 
 	st := e.state()
-	if len(st.Keys) != 3 || st.Acting != "cinderapps" || st.Role != "identity" || !st.Unlocked {
+	if len(st.Keys) != 3 || st.Acting != "cinderapps" || !st.Unlocked {
 		t.Fatalf("after new keys: %+v", st)
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(e.s.cfg.Keystore.Path), "keys", "builds", "keystore.age")); err != nil {
@@ -127,7 +126,7 @@ func TestGrantsInTheApp(t *testing.T) {
 	e := newEnv(t)
 	e.login()
 	e.post("/api/create", `{"passphrase":"correct horse"}`, 200)
-	e.post("/api/keys/new", `{"label":"builds","role":"utility","passphrase":"build pass"}`, 200)
+	e.post("/api/keys/new", `{"label":"builds","passphrase":"build pass"}`, 200)
 	e.post("/api/act-as", `{"label":"main"}`, 200)
 
 	give := `{"to":"builds","can":["org.cinderapps.hearth.software.release:app=persona"],"days":30,"label":"persona builds"}`
@@ -249,7 +248,7 @@ func TestForeignGrantAlerts(t *testing.T) {
 	// A grant made in the app counts as made here even when the
 	// calendars couldn't timestamp it.
 	e.s.cfg.Stamp = func(context.Context, string) ([]byte, error) { return nil, errors.New("calendars down") }
-	e.post("/api/keys/new", `{"label":"builds","role":"utility","passphrase":"correct horse"}`, 200)
+	e.post("/api/keys/new", `{"label":"builds","passphrase":"correct horse"}`, 200)
 	e.post("/api/act-as", `{"label":"main"}`, 200)
 	out := e.post("/api/grant", `{"to":"builds","can":["org.example.ci"]}`, 200)
 	if gv := out["grant"].(map[string]any); gv["stamped"] != false || gv["stamp_error"] == nil {
@@ -277,7 +276,7 @@ func TestGrantTree(t *testing.T) {
 	e := newEnv(t)
 	e.login()
 	e.post("/api/create", `{"passphrase":"correct horse"}`, 200)
-	for _, k := range []string{`"cinderapps","role":"identity"`, `"builds","role":"utility"`, `"ci","role":"utility"`} {
+	for _, k := range []string{`"cinderapps"`, `"builds"`, `"ci"`} {
 		e.post("/api/keys/new", `{"label":`+k+`,"passphrase":"correct horse"}`, 200)
 	}
 	rel := "org.cinderapps.hearth.software.release:app=persona"
@@ -405,7 +404,7 @@ func TestKeyAsText(t *testing.T) {
 	e := newEnv(t)
 	e.login()
 	e.post("/api/create", `{"passphrase":"correct horse"}`, 200)
-	e.post("/api/keys/new", `{"label":"builds","role":"utility","passphrase":"build pass"}`, 200)
+	e.post("/api/keys/new", `{"label":"builds","passphrase":"build pass"}`, 200)
 	builds := e.mustPub("builds")
 
 	e.post("/api/keys/export-text", `{"label":"builds","passphrase":"wrong pass"}`, 403)
@@ -419,7 +418,7 @@ func TestKeyAsText(t *testing.T) {
 	q := func(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 	// Back in on the same machine: it's already here.
-	e.post("/api/keys/import-text", `{"text":`+q(text)+`,"label":"copy","role":"utility","passphrase":"vault pass"}`, 409)
+	e.post("/api/keys/import-text", `{"text":`+q(text)+`,"label":"copy","passphrase":"vault pass"}`, 409)
 
 	// A fresh machine: the first import becomes the main key.
 	f := newEnv(t)
@@ -434,8 +433,8 @@ func TestKeyAsText(t *testing.T) {
 	}
 	// Then others need a name.
 	other := e.post("/api/keys/export-text", `{"label":"main","passphrase":"correct horse"}`, 200)["text"].(string)
-	f.post("/api/keys/import-text", `{"text":`+q(other)+`,"label":"main","role":"identity","passphrase":"correct horse"}`, 400)
-	f.post("/api/keys/import-text", `{"text":`+q(other)+`,"label":"old-main","role":"identity","passphrase":"correct horse"}`, 200)
+	f.post("/api/keys/import-text", `{"text":`+q(other)+`,"label":"main","passphrase":"correct horse"}`, 400)
+	f.post("/api/keys/import-text", `{"text":`+q(other)+`,"label":"old-main","passphrase":"correct horse"}`, 200)
 	if f.mustPub("old-main") != e.mustPub("main") {
 		t.Fatal("imported the wrong key")
 	}

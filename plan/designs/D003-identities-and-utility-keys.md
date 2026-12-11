@@ -4,7 +4,7 @@ title: Several identities in one app, and grants - decentralized permission cont
 status: IN_PROGRESS
 project: P001
 created: 2026-12-03
-updated: 2026-12-07
+updated: 2026-12-12
 description: "The app holds several identities. Any key can grant another key capabilities: named, scoped, time-limited permissions, recorded as a mutual pair of kind 3300 attestations (the grant, and the grantee's acceptance). Grants chain, each hop only narrowing; any grantor up the chain can withdraw some or all of them later. Utility keys (a build machine's release key) are the first use; org membership and service access follow from the same mechanism. The user's idea (superplan persona-idea-20261202T010000Z, director need N001; 2026-12-07: 'decentralized permission control')."
 ---
 
@@ -42,8 +42,9 @@ description: "The app holds several identities. Any key can grant another key ca
 - **Withdrawal** ("depermission"): a later statement removing some or
   all of a grant's capabilities.
 - **Utility key:** a key made only to hold grants: no guardians, never
-  succeeded. Lost or done, it's withdrawn and replaced. The app calls
-  it that; the protocol doesn't need to.
+  succeeded. Lost or done, it's withdrawn and replaced. It's a
+  description, not a stored type: nothing records a key's kind (see
+  §1, amended 2026-12-12).
 - **Root:** the identity a chain of grants starts from. A signature by
   key K counts as root R's for capability C only through an unbroken
   chain of accepted grants from R to K, each covering C at that time.
@@ -51,8 +52,9 @@ description: "The app holds several identities. Any key can grant another key ca
 ## 1. Several identities in the app
 
 - **Storage.** One encrypted keystore file per key in
-  `<config>/persona/keys/`, each a `keystore.Record` plus a label and a
-  role (identity or utility). Today's `keystore.age` is migrated in as
+  `<config>/persona/keys/`, each a `keystore.Record` under a label.
+  No kind is stored (amended 2026-12-12; a `key.json` role left by
+  v0.1.9 or older is ignored). Today's `keystore.age` is migrated in as
   the first identity. One file per key keeps exporting a utility key to
   a build machine a file copy, and limits what one corrupted file loses.
 - **Passphrases.** One passphrase unlocks every key encrypted under it.
@@ -60,8 +62,22 @@ description: "The app holds several identities. Any key can grant another key ca
   co-founder; a utility key exported to a machine).
 - **The app shows the tree:** each identity; the grants it gave and
   holds, with capabilities, window and state (active, pending, expired,
-  withdrawn); buttons to make a utility key, grant, export and
-  withdraw. Every action names the identity it acts as; the CLI takes
+  withdrawn); buttons to make a key under another, grant, export and
+  withdraw.
+- **Where a key sits comes only from grants** (amended 2026-12-12).
+  Grants form a graph; it's drawn as a tree. A key's **main parent**
+  is the grantor of its oldest live, accepted grant from a key here;
+  the key is drawn once, under it, with its other grantors named on the
+  same row ("also acts for X"). A key with no live grant from a key
+  here stands at the top. Any key can sit under another, an identity
+  included (an organisation granted rights by a person). A loop of
+  grants puts its keys at the top. `persona keys list` prints the same
+  tree, indented (`--local` skips the relays and lists flat).
+- **Attestations are evidence, not hierarchy.** A rebuild attestation
+  gives nobody authority, so it isn't in the tree. A release lists its
+  rebuilds grouped by the identity each attester answers to (following
+  main parents up), so five build machines of one person read as one
+  group. Every action names the identity it acts as; the CLI takes
   `--as LABEL|NPUB` and keeps today's behaviour when there's one key.
 - **Revocation watch** (A017) covers every identity. It also reports
   grants naming one of your keys that you didn't make or accept.
@@ -277,3 +293,10 @@ must sign) and N different signing keys.
 
 2026-12-08 — NIP-32 labels built (see "Also"); `Verify` refuses a claim
 whose `network.solemn` label disagrees with its claim_type.
+
+2026-12-12 — Amended §1 on superplan's recommendation
+(persona-recommendation-20261211T221914Z, from the user's "Weird we even
+need the distinction ... It's a directed graph, or more easily
+digestible, a basic hierarchy"): no stored role, place from grants, one
+main parent per key with the other grantors beside it, rebuilds grouped
+by root identity on the release. Built in [[A023]].

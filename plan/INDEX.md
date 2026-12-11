@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-10 22:48:09 UTC*
+*Last updated: 2026-12-12 00:20:15 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 

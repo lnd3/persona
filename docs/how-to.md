@@ -6,12 +6,12 @@ Four common tasks. Each works in the app or from the command line;
 ## 1. A publisher identity with one build key per product
 
 One identity (say `cinderapps`) is the publisher everyone trusts. Each
-product gets a utility key that may only release that product, for a
+product gets a build key that may only release that product, for a
 limited time. If a build key leaks, withdraw its grant; the identity
 and the other products are unaffected.
 
 **In the app:** "New identity" → `cinderapps`, then under it
-"Utility key under cinderapps" once per product: name it (e.g.
+"New key under cinderapps" once per product: name it (e.g.
 `persona-builds`), fill in the product after "Sign releases of app",
 pick how long. The grant is signed and accepted in the same step.
 
@@ -20,7 +20,7 @@ pick how long. The grant is signed and accepted in the same step.
 ```sh
 persona keys new cinderapps
 for app in persona hearth wisp; do
-  persona keys new "$app-builds" --utility
+  persona keys new "$app-builds"
   persona grant --as cinderapps --to "$app-builds" \
     --can "org.cinderapps.hearth.software.release:app=$app" \
     --days 90 --label "$app release builds" --publish
@@ -32,14 +32,19 @@ identity:
 
 ```sh
 persona keys export persona-builds --out persona-builds.age   # on your machine
-persona keys import persona-builds.age --label persona-builds --utility   # on the build machine
+persona keys import persona-builds.age --label persona-builds   # on the build machine
 persona release sign --as persona-builds --for CINDERAPPS_NPUB \
   --app persona --tag v1.2.3 --commit SHA --dir ./dist --publish
 ```
 
 To carry it through a vault instead of a file, `--text` prints the
 export as text (still encrypted) and `persona keys import - --label
-persona-builds --utility --passphrase-file PATH` reads it pasted on stdin.
+persona-builds --passphrase-file PATH` reads it pasted on stdin.
+
+A key's place comes from its grants, not from how it was made:
+`persona keys list` (and the app's tree) shows each key under the key
+it holds its oldest live grant from, and names any other grantors
+beside it. Any key can sit under another, an identity included.
 
 Readers check it with `persona release verify --creator CINDERAPPS_NPUB ...`;
 the build key counts through its grant. Add `--need 2` to ask for two

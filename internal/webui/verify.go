@@ -91,6 +91,11 @@ type verifyView struct {
 
 type rebuildView struct {
 	Attester string   `json:"attester"`
+	// Root is the identity the attester answers to, by its oldest live
+	// grants (itself if it holds none): rebuilds group by it, so five
+	// build machines of one person read as one group of five.
+	Root      string `json:"root"`
+	RootLabel string `json:"root_label,omitempty"` // when it's a key here
 	Agrees   bool     `json:"agrees"`
 	Differs  []string `json:"differs,omitempty"`
 }
@@ -176,10 +181,39 @@ func (s *Server) handleVerifyRelease(w http.ResponseWriter, r *http.Request) {
 	for _, k := range verdict.Signers {
 		pv.Signers = append(pv.Signers, npub(k))
 	}
+	roots := s.roots(ctx, reps)
+	labels := s.labels()
 	for i, rep := range reps {
-		pv.Creators = append(pv.Creators, creatorView(creators[i], rep))
+		cv := creatorView(creators[i], rep)
+		for j, b := range rep.Rebuilds {
+			root := roots[b.Attester]
+			cv.Rebuilds[j].Root, cv.Rebuilds[j].RootLabel = npub(root), labels[root]
+		}
+		pv.Creators = append(pv.Creators, cv)
 	}
 	writeJSON(w, http.StatusOK, pv)
+}
+
+// roots finds, for every rebuild attester in reps, the identity it
+// answers to (grant.Root). A lookup that fails leaves the attester as
+// its own root: it's still listed, just not grouped.
+func (s *Server) roots(ctx context.Context, reps []release.Report) map[string]string {
+	out := map[string]string{}
+	for _, rep := range reps {
+		for _, b := range rep.Rebuilds {
+			if _, done := out[b.Attester]; done {
+				continue
+			}
+			out[b.Attester] = b.Attester
+			if s.cfg.Events == nil {
+				continue
+			}
+			if held, err := grant.Held(ctx, s.cfg.Events, b.Attester, s.cfg.Now()); err == nil {
+				out[b.Attester] = grant.Root(b.Attester, held)
+			}
+		}
+	}
+	return out
 }
 
 func creatorView(creator string, rep release.Report) verifyView {

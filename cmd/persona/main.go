@@ -23,6 +23,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/lnd3/persona/internal/buildattest"
+	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keyring"
 	"github.com/lnd3/persona/internal/keystore"
@@ -98,6 +99,8 @@ type app struct {
 	// swap it. openTTY opens the terminal to type into when stdin isn't one.
 	mix     func(purpose, why string) (identity.Persona, error)
 	openTTY func() (*os.File, error)
+	// grantSource answers `keys list`'s grant lookups; nil means the relays.
+	grantSource grant.ListSource
 
 	stdinBuf *bufio.Reader
 }
@@ -231,6 +234,31 @@ func (a *app) store(c *common) (keystore.FileStore, error) {
 	return keystore.FileStore{Path: path, WorkFactor: a.workFactor}, nil
 }
 
+// noKey explains a missing keystore s. When it's the main key that's
+// missing but other keys are here (a build machine holds only its own
+// key), it names them for --as rather than saying there are no keys.
+func (a *app) noKey(c *common, s keystore.FileStore) error {
+	if c.keystore != "" || (c.as != "" && c.as != keyring.Main) || (c.as == "" && a.getenv("PERSONA_AS") != "") {
+		return keystore.ErrNotFound
+	}
+	r, err := a.ring(c)
+	if err != nil {
+		return keystore.ErrNotFound
+	}
+	all, _ := r.List()
+	var labels []string
+	for _, e := range all {
+		if e.Label != keyring.Main {
+			labels = append(labels, e.Label)
+		}
+	}
+	if len(labels) == 0 {
+		return keystore.ErrNotFound
+	}
+	return fmt.Errorf("there's no main key on this machine (%s), but there are other keys: %s. Pick one with --as LABEL (or $PERSONA_AS)",
+		s.Path, strings.Join(labels, ", "))
+}
+
 // mainPath is the main key's keystore: $PERSONA_KEYSTORE, or
 // keystore.age in persona's config folder.
 func (a *app) mainPath() (string, error) {
@@ -298,7 +326,7 @@ func (a *app) unlock(c *common, stdinBusy bool) (identity.Persona, error) {
 		return identity.Persona{}, err
 	}
 	if !s.Exists() {
-		return identity.Persona{}, keystore.ErrNotFound
+		return identity.Persona{}, a.noKey(c, s)
 	}
 	pass, err := a.secret("Passphrase: ", c.passphraseFile, stdinBusy)
 	if err != nil {

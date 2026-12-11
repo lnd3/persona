@@ -8,7 +8,7 @@ depends:
   - persona:A019
   - persona:A021
 created: 2026-12-03
-updated: 2026-12-07
+updated: 2026-12-12
 ---
 
 ## Context
@@ -54,6 +54,12 @@ build machine ([[A021]]) wait on it. Decisions made by the user
       in the CLI and the app's verify panel
 - [ ] Thresholds, later: k of n grantors as its own rule; a group's
       published policy for readers to adopt
+- [x] No stored role (D003 §1, 2026-12-12): a key's place comes from
+      its grants; one main parent (oldest live grant), the others shown
+      as "also acts for"; any key can go under another; `keys list`
+      prints the tree; `keys import --utility` accepted and ignored
+- [x] Rebuilds on a release grouped by the identity each attester
+      answers to; "no main key here" names the keys for `--as`
 - [ ] Release machine: a utility key for persona's releases; persona's
       `release.json` gets `creator`; sign a real release with it
 - [x] Tell hearth the formats: hearth plan/inbox/I005 (`via`, the
@@ -270,3 +276,9 @@ persona-todo-20261208T120100Z; the user approved the mockup as drawn).
 - **Tested:** Go tests for the new endpoints and refusals; in Chromium,
   the whole flow from first key to a website's signature, light, dark
   and a 390 px phone (no sideways scrolling).
+
+2026-12-12 — Built superplan's recommendation (persona-recommendation-
+20261211T221914Z): roles derived from grants, a tree with one main
+parent per key, rebuilds grouped by root identity, clearer "no main
+key" message. Checked in Chromium: a key held from two grantors shows
+once, with "also acts for".

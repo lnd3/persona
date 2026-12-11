@@ -31,16 +31,16 @@ func TestRing(t *testing.T) {
 		t.Fatal(err)
 	}
 	all, _ := r.List()
-	if len(all) != 1 || all[0].Label != Main || all[0].Role != Identity || all[0].Path != filepath.Join(r.Root, "keystore.age") {
+	if len(all) != 1 || all[0].Label != Main || all[0].Path != filepath.Join(r.Root, "keystore.age") {
 		t.Fatalf("main: %+v", all)
 	}
 
 	org := newRec(t)
-	if _, err := r.Create("cinderapps", Identity, []byte("org pw"), org); err != nil {
+	if _, err := r.Create("cinderapps", []byte("org pw"), org); err != nil {
 		t.Fatal(err)
 	}
 	build := newRec(t)
-	e, err := r.Create("persona-builds", Utility, []byte("pw"), build)
+	e, err := r.Create("persona-builds", []byte("pw"), build)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,8 +52,7 @@ func TestRing(t *testing.T) {
 	}
 
 	all, _ = r.List()
-	if len(all) != 3 || all[0].Label != Main || all[1].Label != "cinderapps" || all[2].Label != "persona-builds" ||
-		all[2].Role != Utility || all[1].Role != Identity {
+	if len(all) != 3 || all[0].Label != Main || all[1].Label != "cinderapps" || all[2].Label != "persona-builds" {
 		t.Fatalf("list %+v", all)
 	}
 
@@ -72,29 +71,28 @@ func TestRing(t *testing.T) {
 		t.Fatalf("find nobody: %v", err)
 	}
 
-	// Refused: a taken label, the same key twice, bad labels and roles.
-	if _, err := r.Create("cinderapps", Identity, []byte("pw"), newRec(t)); !errors.Is(err, keystore.ErrExists) {
+	// Refused: a taken label, the same key twice, and bad labels.
+	if _, err := r.Create("cinderapps", []byte("pw"), newRec(t)); !errors.Is(err, keystore.ErrExists) {
 		t.Fatalf("taken label: %v", err)
 	}
-	if _, err := r.Create("again", Identity, []byte("pw"), org); err == nil {
+	if _, err := r.Create("again", []byte("pw"), org); err == nil {
 		t.Fatal("same key stored twice")
 	}
 	for _, l := range []string{"", "Main2", "-x", "a/b", "../x", "a b", "x123456789012345678901234567890123"} {
-		if _, err := r.Create(l, Identity, []byte("pw"), newRec(t)); err == nil {
+		if _, err := r.Create(l, []byte("pw"), newRec(t)); err == nil {
 			t.Fatalf("label %q accepted", l)
 		}
 	}
-	if _, err := r.Create(Main, Utility, []byte("pw"), newRec(t)); err == nil {
-		t.Fatal("utility main accepted")
-	}
-	if _, err := r.Create("x", "admin", []byte("pw"), newRec(t)); err == nil {
-		t.Fatal("unknown role accepted")
+	// A key.json from an older persona (it stored a role) is ignored.
+	os.WriteFile(filepath.Join(r.Root, "keys", "persona-builds", "key.json"), []byte(`{"role":"utility"}`), 0o600)
+	if all, _ := r.List(); len(all) != 3 {
+		t.Fatalf("with an old key.json: %+v", all)
 	}
 }
 
 func TestMainCreatedThroughRing(t *testing.T) {
 	r := Ring{Root: t.TempDir(), WorkFactor: 10}
-	e, err := r.Create(Main, Identity, []byte("pw"), newRec(t))
+	e, err := r.Create(Main, []byte("pw"), newRec(t))
 	if err != nil || e.Path != filepath.Join(r.Root, "keystore.age") {
 		t.Fatalf("%+v %v", e, err)
 	}

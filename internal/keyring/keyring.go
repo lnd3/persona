@@ -9,7 +9,11 @@
 //
 //	<root>/keystore.age            the first identity, labelled "main"
 //	<root>/keys/<label>/keystore.age
-//	<root>/keys/<label>/key.json   role (identity or utility), not secret
+//
+// A key has no stored kind. Where it sits (an identity at the top, or a
+// key acting for another) comes from the grants it holds, so it can't
+// be stored wrong (superplan's recommendation, 2026-12-11). A key.json
+// left by an older persona is ignored.
 //
 // The first identity stays where persona has always kept it, so nothing
 // existing is moved. A label is the key's local name; it isn't
@@ -17,7 +21,6 @@
 package keyring
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -35,12 +38,6 @@ import (
 // Main is the label of the key at <root>/keystore.age.
 const Main = "main"
 
-// Roles.
-const (
-	Identity = "identity" // speaks for a person or an organisation; has guardians, can be succeeded
-	Utility  = "utility"  // made to hold grants; disposable
-)
-
 // Ring is the keys under one root folder (persona's config folder).
 type Ring struct {
 	Root       string
@@ -51,7 +48,6 @@ type Ring struct {
 // (from its watch list), "" if it has never been unlocked here.
 type Entry struct {
 	Label  string `json:"label"`
-	Role   string `json:"role"`
 	Path   string `json:"path"`
 	PubKey string `json:"pubkey,omitempty"`
 }
@@ -90,15 +86,11 @@ func (r Ring) Path(label string) string {
 	return filepath.Join(r.dir(label), "keystore.age")
 }
 
-type meta struct {
-	Role string `json:"role"`
-}
-
 // List returns every key in the ring, "main" first, then by label.
 func (r Ring) List() ([]Entry, error) {
 	var out []Entry
 	if _, err := os.Stat(r.mainPath()); err == nil {
-		out = append(out, r.entry(Main, Identity))
+		out = append(out, r.entry(Main))
 	}
 	dirs, err := os.ReadDir(filepath.Join(r.Root, "keys"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -112,22 +104,15 @@ func (r Ring) List() ([]Entry, error) {
 		if _, err := os.Stat(r.Path(d.Name())); err != nil {
 			continue
 		}
-		role := Identity
-		if raw, err := os.ReadFile(filepath.Join(r.dir(d.Name()), "key.json")); err == nil {
-			var m meta
-			if json.Unmarshal(raw, &m) == nil && (m.Role == Utility || m.Role == Identity) {
-				role = m.Role
-			}
-		}
-		rest = append(rest, r.entry(d.Name(), role))
+		rest = append(rest, r.entry(d.Name()))
 	}
 	sort.Slice(rest, func(i, j int) bool { return rest[i].Label < rest[j].Label })
 	return append(out, rest...), nil
 }
 
-func (r Ring) entry(label, role string) Entry {
+func (r Ring) entry(label string) Entry {
 	p := r.Path(label)
-	return Entry{Label: label, Role: role, Path: p, PubKey: watch.Current(p)}
+	return Entry{Label: label, Path: p, PubKey: watch.Current(p)}
 }
 
 // ErrNoKey means Find matched nothing.
@@ -157,15 +142,9 @@ func (r Ring) Find(sel string) (Entry, error) {
 // Create stores rec as a new key labelled label, encrypted under
 // passphrase. "main" is created at the root; any other label in its own
 // folder.
-func (r Ring) Create(label, role string, passphrase []byte, rec keystore.Record) (Entry, error) {
+func (r Ring) Create(label string, passphrase []byte, rec keystore.Record) (Entry, error) {
 	if !ValidLabel(label) {
 		return Entry{}, fmt.Errorf("keyring: %q isn't a usable label (lowercase letters, digits and dashes, up to 32)", label)
-	}
-	if role != Identity && role != Utility {
-		return Entry{}, fmt.Errorf("keyring: unknown role %q", role)
-	}
-	if label == Main && role != Identity {
-		return Entry{}, errors.New("keyring: main is always an identity")
 	}
 	for _, e := range r.listOrNil() {
 		if e.Label == label {
@@ -179,17 +158,13 @@ func (r Ring) Create(label, role string, passphrase []byte, rec keystore.Record)
 		if err := os.MkdirAll(r.dir(label), 0o700); err != nil {
 			return Entry{}, err
 		}
-		raw, _ := json.Marshal(meta{Role: role})
-		if err := os.WriteFile(filepath.Join(r.dir(label), "key.json"), append(raw, '\n'), 0o600); err != nil {
-			return Entry{}, err
-		}
 	}
 	s := keystore.FileStore{Path: r.Path(label), WorkFactor: r.WorkFactor}
 	if err := s.Create(passphrase, rec); err != nil {
 		return Entry{}, err
 	}
 	_ = watch.SaveKeys(s.Path, rec.Persona.PublicKey)
-	return r.entry(label, role), nil
+	return r.entry(label), nil
 }
 
 func (r Ring) listOrNil() []Entry {

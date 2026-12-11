@@ -90,7 +90,7 @@ the risk of a tampered download; it doesn't remove it.
 
 ## Status
 
-The current release is **v0.1.8**. Identity, relative trust, recovery,
+The current release is **v0.1.9**. Identity, relative trust, recovery,
 revocation, payment (L402) and the desktop app are built and tested.
 The app holds several identities and utility keys, gives and checks
 grants between them, and signs for websites through NIP-46 remote

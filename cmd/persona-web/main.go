@@ -13,6 +13,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"log"
 	"net"
@@ -50,6 +51,12 @@ func main() {
 		log.Fatalf("persona-web: starting wisp hook: %v", err)
 	}
 
+	latest := &latestRelease{catalog: envOr("PERSONA_CATALOG_URL", "https://hearth.cinderapps.org"), product: "persona",
+		client: &http.Client{Timeout: 30 * time.Second}}
+	if latest.catalog != "off" {
+		go latest.run(context.Background(), 10*time.Minute)
+	}
+
 	mux := http.NewServeMux()
 
 	// servePage serves one fixed file at one fixed path — never a raw
@@ -70,7 +77,27 @@ func main() {
 		})
 	}
 
-	servePage("/", "index.html")
+	// The landing page names the latest release, from hearth's catalog
+	// (release.go).
+	indexPath := filepath.Join(siteDir, "index.html")
+	mux.HandleFunc("/", func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(rw, r)
+			return
+		}
+		page, err := os.ReadFile(indexPath)
+		if err != nil {
+			http.Error(rw, "not found", http.StatusNotFound)
+			return
+		}
+		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+		rw.Header().Set("Cache-Control", "no-cache")
+		rec := &statusRecorder{ResponseWriter: rw, status: http.StatusOK}
+		http.ServeContent(rec, r, "index.html", time.Time{}, bytes.NewReader(withRelease(page, latest.Version())))
+		if rec.status == http.StatusOK {
+			w.View(r, "/")
+		}
+	})
 	// A real, live NIP-07 test against whatever signer extension a
 	// visitor has loaded — see plan/actions/A014.
 	servePage("/try-signer", "try-signer.html")

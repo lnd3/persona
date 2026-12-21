@@ -1,0 +1,108 @@
+# persona release notes
+
+Newest first. Each release is installed and updated through hearth.
+
+## v0.1.10 — 2026-12-12
+
+- New: where a key sits among your keys now comes only from the grants
+  it holds. A key is shown once, under the key it acts for, with any
+  other keys it also acts for named on the same line. Any key can sit
+  under another, an identity included.
+- New: `persona keys list` shows your keys as that same tree
+  (`--local` lists them without asking the relays).
+- New: when checking a release, rebuilds are grouped by the identity
+  each rebuilder answers to.
+- New: "New key under …" in the app, and a choice of where a new key
+  goes, replace picking a kind of key.
+- Fixed: on a computer with keys but no main key, commands now say so
+  and name the keys to pick with `--as`, instead of saying there are
+  no keys.
+- Fixed: importing a key can no longer give it the wrong kind.
+
+## v0.1.9 — 2026-12-11
+
+- New: if a key is stolen, you can mark it compromised from a Bitcoin
+  block on (`--since-block`). Everything it signed from that block on
+  stops counting, your own claims included.
+- New: `persona watch` lists what your keys signed on other computers
+  and suggests that block. In the app, "Withdraw since a block…" does
+  the same for a grant you gave.
+- New: `persona release resign` signs releases again with a new key.
+- New: export a key as text to keep in a password vault, still
+  encrypted, and import it again, from the app or the command line.
+- Changed: builds made from source without a version keep their keys
+  in a separate `persona-dev` folder, apart from your real keys.
+- Changed: a damaged key file now says it's damaged rather than that
+  the passphrase is wrong.
+
+## v0.1.8 — 2026-12-09
+
+- New: actions a locked key would sign show as unavailable until you
+  unlock it; unlocking shows its progress.
+- New: a how-to guide: a publisher identity with build keys, connecting
+  a website, linking a domain.
+- Changed: persona now builds entirely from public source code, so
+  anyone can rebuild and check a release.
+
+## v0.1.7 — 2026-12-08
+
+- New: the app is organised around your tree of keys: which key acts
+  for which, with the key you're acting as always shown at the top.
+- New: one dialog makes a key and its grant together.
+- New: every signature names the key that makes it.
+
+## v0.1.6 — 2026-12-08
+
+Tagged but never published; its changes reached users in v0.1.7.
+
+- New: several identities and keys in one app, each with its own
+  passphrase if you like.
+- New: grants: one key can let another act for it, for named purposes
+  and a limited time, and withdraw that later.
+- New: websites can ask the app to sign (remote signing), approved in
+  the app, so your key never enters the browser.
+- New: new keys are made from your own mouse movement or typing, mixed
+  with the computer's randomness.
+- New: when checking a release you can ask for signatures from several
+  creators.
+
+## v0.1.5 — 2026-12-03
+
+- Removed: the browser extension bridge added in v0.1.4. The app
+  removes its registration from your browsers when it starts.
+- New: release files name where their source code is.
+
+## v0.1.4 — 2026-12-02
+
+- New: the persona browser extension could sign with the app's key.
+  (Withdrawn in v0.1.5.)
+
+## v0.1.3 — 2026-12-02
+
+- New: creators can sign their releases (`persona release sign`), and
+  anyone can check a download (`persona release verify`, or "Verify a
+  download" in the app). A check can show that files match what was
+  signed; it can't show that the source is safe.
+
+## v0.1.2 — 2026-12-01
+
+- New: `persona attest build` can name a release's creator and hash a
+  folder of rebuilt files.
+
+## v0.1.1 — 2026-12-01
+
+- Changed: claim names now start with `network.solemn.core.`. Claims
+  made with v0.1.0 use the old names.
+
+## v0.1.0 — 2026-12-01
+
+The first release.
+
+- A key of your own as your identity: sign and verify claims about
+  people and things.
+- Trust worked out from your own point of view, never as one global
+  score.
+- Recovery through guardians you choose, and key revocation and moving
+  to a new key, ordered by Bitcoin timestamps.
+- A local app in your browser with a tray icon, and a watch that warns
+  you about claims made about your key that you didn't make.

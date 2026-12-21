@@ -25,6 +25,12 @@
   <button id="asking" type="button" class="asking" hidden></button>
   <span id="lockstate" class="muted small"></span>
   <button id="lock" type="button" hidden>Lock all</button>
+  <details id="options" class="switch options">
+    <summary aria-label="Options" title="Options">⋮</summary>
+    <ul class="menu">
+      <li><button id="about-open" type="button">About persona</button></li>
+    </ul>
+  </details>
 </header>
 
 <div class="banners">
@@ -313,6 +319,18 @@
       <button type="button" class="quiet" id="ex-close">Close</button>
       <button type="button" id="ex-copy" hidden>Copy</button>
       <button type="submit" id="ex-submit">Export</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="about-dlg" aria-labelledby="about-title">
+  <form method="dialog">
+    <h1 id="about-title">About persona</h1>
+    <p>Version <strong id="about-version"></strong></p>
+    <h2>Release notes</h2>
+    <div id="about-notes" class="notes"></div>
+    <div class="actions">
+      <button type="submit" value="close">Close</button>
     </div>
   </form>
 </dialog>

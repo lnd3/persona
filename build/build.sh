@@ -86,8 +86,10 @@ for p in "${platforms[@]}"; do
   ldflags="-s -w -buildid= -X main.version=$version"
   [ $goos = windows ] && ldflags="$ldflags -H=windowsgui"
   env "${env[@]}" go build -trimpath -buildvcs=false -ldflags "$ldflags" -o "$work/$p/$exe" ./cmd/persona
-  members=("$exe")
+  members=("$exe" RELEASES.md)
   chmod 0755 "$work/$p/$exe"
+  cp RELEASES.md "$work/$p/RELEASES.md" # the release notes, also built into the app's About
+  chmod 0644 "$work/$p/RELEASES.md"
   if [ $goos != windows ]; then
     cp build/icon.png "$work/$p/icon.png"
     chmod 0644 "$work/$p/icon.png"

@@ -44,6 +44,7 @@ import (
 
 	"github.com/lnd3/seedmix"
 
+	persona "github.com/lnd3/persona"
 	"github.com/lnd3/persona/internal/bunker"
 	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/identity"
@@ -278,6 +279,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/api/state" && r.Method == http.MethodGet:
 		s.handleState(w, r)
+	case r.URL.Path == "/api/about" && r.Method == http.MethodGet:
+		// The release notes built into this program (RELEASES.md), and
+		// the version that's running.
+		writeJSON(w, http.StatusOK, map[string]string{"version": s.cfg.Version, "notes": persona.ReleaseNotes})
 	case r.URL.Path == "/api/events" && r.Method == http.MethodGet:
 		s.handleEvents(w, r)
 	case r.URL.Path == "/api/create" && r.Method == http.MethodPost:

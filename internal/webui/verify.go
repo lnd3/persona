@@ -90,14 +90,14 @@ type verifyView struct {
 }
 
 type rebuildView struct {
-	Attester string   `json:"attester"`
+	Attester string `json:"attester"`
 	// Root is the identity the attester answers to, by its oldest live
 	// grants (itself if it holds none): rebuilds group by it, so five
 	// build machines of one person read as one group of five.
-	Root      string `json:"root"`
-	RootLabel string `json:"root_label,omitempty"` // when it's a key here
-	Agrees   bool     `json:"agrees"`
-	Differs  []string `json:"differs,omitempty"`
+	Root      string   `json:"root"`
+	RootLabel string   `json:"root_label,omitempty"` // when it's a key here
+	Agrees    bool     `json:"agrees"`
+	Differs   []string `json:"differs,omitempty"`
 }
 
 // VerifyLimits is the honest limit (A021, hearth D006 §5), shown with

@@ -128,10 +128,21 @@ build/build.sh /tmp/persona-v0.1.3
 persona release verify --creator NPUB --app persona --tag v0.1.3 --dir /tmp/persona-v0.1.3
 ```
 
-Rebuilding works today; the `release verify` step needs a creator
-signature, and persona's own releases aren't creator-signed yet.
-`build/build.sh` only builds; hearth hashes, signs and publishes on the
-release machine.
+Since v0.1.8 persona's releases are signed by a build key acting for
+the cinderapps identity. `build/build.sh` only builds; hearth-cinderapps
+hashes, signs and publishes from a fresh clone of the tag.
+
+**Cutting a release:**
+
+1. Add a section to the top of [RELEASES.md](RELEASES.md):
+   `## vX.Y.Z — YYYY-MM-DD`, then a few lines for users on what's new,
+   what's fixed and anything they must do. It ships inside the release
+   and in the app's About, so read it before tagging: no secrets, server
+   names, personal details, security-fix details, plans or internal
+   references (`go test .` catches the obvious ones).
+2. Change the version in the "Status" section.
+3. Commit, then `git tag -a vX.Y.Z` and push both; hearth-cinderapps
+   does the rest.
 
 ## Layout
 

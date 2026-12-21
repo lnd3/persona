@@ -1236,3 +1236,40 @@ refreshState().then(() => { refreshGrants(); refreshSites(); refreshTree(); });
 setInterval(refreshSites, 2000);
 setInterval(refreshState, 30000);
 setInterval(refreshTree, 300000);
+
+// ---- About: the version and its release notes ----
+
+// renderNotes turns RELEASES.md into headings, lists and paragraphs,
+// as text only: nothing in the notes runs as HTML. `code` spans keep
+// their backquotes.
+function renderNotes(md) {
+  const out = [];
+  let list = null, para = null;
+  const flush = () => { list = null; para = null; };
+  for (const raw of md.split("\n")) {
+    const line = raw.trimEnd();
+    if (line.startsWith("# ")) { flush(); continue; } // the file's title
+    if (line.startsWith("## ")) { flush(); out.push(el("h3", line.slice(3))); continue; }
+    if (line.trim() === "") { flush(); continue; }
+    if (line.startsWith("- ")) {
+      if (!list) { list = el("ul"); out.push(list); }
+      para = el("li", line.slice(2));
+      list.append(para);
+      continue;
+    }
+    if (para) { para.textContent += " " + line.trim(); continue; }
+    para = el("p", line.trim());
+    out.push(para);
+  }
+  return out;
+}
+
+on("about-open", "click", async () => {
+  $("options").open = false;
+  try {
+    const a = await api("/api/about");
+    $("about-version").textContent = a.version;
+    fill($("about-notes"), renderNotes(a.notes));
+    $("about-dlg").showModal();
+  } catch (e) { showError(e.message); }
+});

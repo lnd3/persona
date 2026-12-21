@@ -2,6 +2,13 @@
 
 Newest first. Each release is installed and updated through hearth.
 
+## v0.1.11 — 2026-12-21
+
+- New: an options menu (⋮) at the top of the app, with "About
+  persona": the version you're running and these release notes.
+- New: the release notes also come with every download, next to the
+  program.
+
 ## v0.1.10 — 2026-12-12
 
 - New: where a key sits among your keys now comes only from the grants

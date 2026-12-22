@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-12 00:20:15 UTC*
+*Last updated: 2026-12-22 08:50:19 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -30,6 +30,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [D002](designs/D002-key-revocation-and-migration.md) | Key revocation and migration — self-revocation, guardian-quorum migration, a chain any reader can follow from the old npub | IN_PROGRESS | P001 | (link if applicable) |
 | [D003](designs/D003-identities-and-utility-keys.md) | Several identities in one app, and grants - decentralized permission control by two-way attestation (time-limited capabilities, attenuated down a chain, withdrawable) | IN_PROGRESS | P001 | (link if applicable) |
 | [D004](designs/D004-compromised-since-a-block.md) | Compromised since a block - a revocation or grant withdrawal that voids a thief's timely claims | DONE | P001 | (link if applicable) |
+| [D005](designs/D005-several-relays.md) | Several relays - publish to and read from more than one relay, so one relay going away can't stop persona | IDEA | P001 | (link if applicable) |
 
 ---
 

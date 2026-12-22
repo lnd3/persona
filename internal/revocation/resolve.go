@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/nbd-wtf/go-nostr"
 
@@ -434,18 +433,10 @@ type RelaySource struct{ URLs []string }
 func (s RelaySource) fetch(ctx context.Context, f nostr.Filter) ([]*nostr.Event, error) {
 	got, err := relays.Fetch(ctx, f, s.URLs)
 	if err != nil {
-		return nil, err
+		// No relay answered: an empty history would look clean.
+		return nil, fmt.Errorf("revocation: %w", err)
 	}
-	for _, r := range got.Results {
-		if r.Err == nil {
-			return got.Events, nil
-		}
-	}
-	var errs []string
-	for _, r := range got.Results {
-		errs = append(errs, fmt.Sprintf("%s: %v", r.Relay, r.Err))
-	}
-	return nil, fmt.Errorf("revocation: no relay answered (%s)", strings.Join(errs, "; "))
+	return got.Events, nil
 }
 
 func (s RelaySource) About(ctx context.Context, key string) ([]*nostr.Event, error) {

@@ -77,7 +77,7 @@ func TestKeysListTree(t *testing.T) {
 		}
 		src.evs = append(src.evs, g, acc)
 	}
-	give("main", "cinderapps", now-300)          // an identity under the person
+	give("main", "cinderapps", now-300)           // an identity under the person
 	give("cinderapps", "seedmix-builds", now-200) // oldest: its main parent
 	give("other", "seedmix-builds", now-100)      // drawn beside it, not twice
 

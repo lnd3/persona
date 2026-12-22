@@ -22,6 +22,7 @@ import (
 	"github.com/nbd-wtf/go-nostr/nip19"
 	"golang.org/x/term"
 
+	"github.com/lnd3/persona/internal/attestation"
 	"github.com/lnd3/persona/internal/buildattest"
 	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/identity"
@@ -56,7 +57,8 @@ Common flags (after the subcommand):
   --keystore PATH         keystore file (default: $PERSONA_KEYSTORE or <config dir>/persona/keystore.age;
                           a development build uses <config dir>/persona-dev/ and port 8098 instead)
   --passphrase-file PATH  read the passphrase from a file instead of prompting
-  --relay URL             relay to use; repeatable (default: wss://nos.lol)
+  --relay URL             relay to use; repeatable (default: $PERSONA_RELAYS, comma or
+                          space separated, else several public relays: persona relays)
 
 An unsigned event is JSON with at least "kind"; "content", "tags" and
 "created_at" are optional (created_at defaults to now). The key is
@@ -117,7 +119,7 @@ func (a *app) run(args []string) error {
 		return a.launch(false)
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprint(a.stdout, usage+revocationUsage+releaseUsage+uiUsage+keysUsage+grantUsage)
+		fmt.Fprint(a.stdout, usage+revocationUsage+releaseUsage+uiUsage+keysUsage+grantUsage+relaysUsage)
 		return nil
 	}
 	cmd, rest := args[0], args[1:]
@@ -135,6 +137,8 @@ func (a *app) run(args []string) error {
 		return nil
 	case "keys":
 		return a.cmdKeys(rest)
+	case "relays":
+		return a.cmdRelays(rest)
 	case "grant":
 		return a.cmdGrant(rest)
 	case "init":
@@ -179,6 +183,7 @@ type common struct {
 	as             string
 	passphraseFile string
 	relays         multi
+	envRelays      []string // $PERSONA_RELAYS
 }
 
 type multi []string
@@ -193,14 +198,20 @@ func (a *app) flags(name string, c *common) *flag.FlagSet {
 	fs.StringVar(&c.as, "as", "", "the key to act as: a label from `persona keys list`, or an npub")
 	fs.StringVar(&c.passphraseFile, "passphrase-file", "", "read the passphrase from this file")
 	fs.Var(&c.relays, "relay", "relay URL (repeatable)")
+	c.envRelays = relays.Parse(a.getenv("PERSONA_RELAYS"))
 	return fs
 }
 
+// relayList is --relay if given, else $PERSONA_RELAYS, else the
+// defaults (D005).
 func (c *common) relayList() []string {
-	if len(c.relays) == 0 {
-		return relays.Default
+	switch {
+	case len(c.relays) > 0:
+		return c.relays
+	case len(c.envRelays) > 0:
+		return c.envRelays
 	}
-	return c.relays
+	return relays.Default
 }
 
 // store is the keystore a command acts on: --keystore if given, else
@@ -530,24 +541,29 @@ func (a *app) cmdPublish(args []string) error {
 func (a *app) publish(c *common, evt *nostr.Event, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	res, err := relays.Publish(ctx, evt, c.relayList())
-	if err != nil {
+	urls := c.relayList()
+	res, err := relays.Publish(ctx, evt, urls)
+	if res == nil {
 		return err
 	}
-	ok := 0
 	for _, r := range res {
 		if r.Err != nil {
 			fmt.Fprintf(a.stderr, "  fail  %s: %v\n", r.Relay, r.Err)
 		} else {
-			ok++
 			fmt.Fprintf(a.stderr, "  ok    %s\n", r.Relay)
 		}
 	}
 	if err := a.printJSON(evt); err != nil {
 		return err
 	}
+	ok := relays.Accepted(res)
 	if ok == 0 {
 		return errors.New("no relay accepted the event")
+	}
+	// Others must find claims and proofs: one copy is one relay away
+	// from being lost (D005).
+	if ok == 1 && len(urls) > 1 && (evt.Kind == attestation.Kind || evt.Kind == nostr.KindOpenTimestamps) {
+		fmt.Fprintln(a.stderr, "Only one relay took it. Publish it again later (`persona relays sync` copies it to the others).")
 	}
 	return nil
 }

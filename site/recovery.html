@@ -191,11 +191,10 @@
 <script type="module">
   import { SimplePool } from "https://esm.sh/nostr-tools@2.25.2/pool";
   import { nip19 } from "https://esm.sh/nostr-tools@2.25.2";
-  import { mountSigner, getSigner, waitingText } from "/signer.js";
+  import { mountSigner, getSigner, waitingText, RELAYS } from "/signer.js";
 
   mountSigner(document.getElementById("signer"));
 
-  const RELAYS = ["wss://nos.lol", "wss://relay.primal.net"];
   const ATTESTATION_KIND = 3300;
   const GUARDIAN_CLAIM_TYPE = "network.solemn.core.recovery_guardian";
   const CONFIRM_CLAIM_TYPE = "network.solemn.core.recovery_confirm";

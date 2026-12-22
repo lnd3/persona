@@ -1,7 +1,7 @@
 ---
 id: D005
 title: Several relays - publish to and read from more than one relay, so one relay going away can't stop persona
-status: IDEA
+status: IN_PROGRESS
 project: P001
 created: 2026-12-22
 updated: 2026-12-22
@@ -121,7 +121,11 @@ already use two relays each.
 
 ## Open
 
-- Which three exactly (step 1's test decides).
+- ~~Which three exactly~~: decided by the 2026-12-22 test (see Log).
+- **NIP-65 relay lists** (the proper Nostr answer, the user asked why
+  we depend on one host at all): each key publishes its own relay list
+  (kind 10002) and readers fetch a key's events from that key's relays,
+  so nothing depends on a shared default list. Next step after this.
 - Whether `ots upgrade` should publish upgraded proofs to every relay
   or only where the original claim is. (Every relay: simplest.)
 - Whether the app gets a relay editor (not now: `PERSONA_RELAYS` and
@@ -129,22 +133,24 @@ already use two relays each.
 
 ## Tasks
 
-- [ ] Test candidate relays: publish/read kind 3300 and 1040 by id and
+- [x] Test candidate relays: publish/read kind 3300 and 1040 by id and
       tag; pick three; record the result in the log
-- [ ] `relays.Default` (three), `PERSONA_RELAYS`, help text
-- [ ] `Fetch`: error when no relay answered; per-relay connect deadline;
-      skip a relay that failed earlier in the same command
-- [ ] `Publish`: reuse connections; success = one accepted; warn under
-      two for release sign, grant, revoke, ots upgrade
-- [ ] `persona relays` (list and check) and `persona relays sync`
-- [ ] Tests: a fake relay that blackholes (timeout honoured, skipped
-      after), one that refuses, all down (error, not empty), merge
-      across relays, sync copies only what's missing
-- [ ] App: relays from the env; watch error only when none answered
-- [ ] Site pages: one shared relay list
-- [ ] Notes: hearth (its relay list), superplan (done, PERSONA_RELAYS
-      for release.sh)
-- [ ] Run `persona relays sync` once nos.lol is reachable again
+- [x] `relays.Default` (nos.lol plus three), `PERSONA_RELAYS`, help text
+- [x] `Fetch`: error when no relay answered; per-relay connect deadline
+      (8 s); a relay that failed is skipped for 5 minutes
+- [x] `Publish`: reuse connections; error only when no relay took it;
+      a warning when one relay took a claim or proof
+- [x] `persona relays` (list and check) and `persona relays sync`
+      (`--key LABEL|NPUB`, `--dry-run`)
+- [x] Tests: an in-memory relay (`internal/relays/relaytest`) that can
+      refuse writes, and one that blackholes; merge, all down, skip,
+      publish, sync copies only what's missing and nothing unrelated
+- [x] App: relays from the env through the CLI; per-relay results kept
+- [x] Site pages: one shared relay list (signer.js)
+- [x] Note to superplan and hearth (superplan inbox I058)
+- [ ] Run `persona relays sync --key CREATOR_NPUB` once from a place
+      that reaches nos.lol (through bh2), so the history reaches the
+      others
 - [ ] RELEASES.md section; release
 
 ## Log
@@ -152,3 +158,16 @@ already use two relays each.
 2026-12-22 — Drafted after nos.lol blocked this machine and persona
 v0.1.11 couldn't verify (superplan inbox I053). The user asked for the
 plan before a WSL restart.
+
+2026-12-22 — Relay test from this machine (a throwaway key published a
+kind 3300 claim and a kind 1040 proof, then read them back by id, #p
+and #e): full pass on relay.primal.net, offchain.pub, relay.snort.social,
+nostr.bitcoiner.social and relay.mostr.pub (a fediverse bridge, so not
+chosen). nostr.wine wants an account to write; nostr.oxtr.dev blocked
+the events; relay.damus.io answered 503 on some connections;
+relay.nostr.net, fine in the morning, timed out by afternoon. Defaults:
+nos.lol (the history), relay.primal.net, offchain.pub, relay.snort.social.
+
+2026-12-22 — Built (the user: "build D005"). A dry-run sync showed the
+other relays hold nothing of ours yet: the copy needs one run where
+nos.lol answers.

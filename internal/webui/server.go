@@ -168,7 +168,13 @@ func New(cfg Config, addr string) (*Server, string, error) {
 	if cfg.Publish == nil {
 		urls := cfg.Relays
 		cfg.Publish = func(ctx context.Context, evt *nostr.Event) ([]relays.Result, error) {
-			return relays.Publish(ctx, evt, urls)
+			// Per-relay results, also when none took it: callers count
+			// the acceptances and show each relay's error.
+			res, err := relays.Publish(ctx, evt, urls)
+			if res != nil {
+				return res, nil
+			}
+			return nil, err
 		}
 	}
 	if cfg.Stamp == nil {

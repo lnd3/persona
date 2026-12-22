@@ -1,7 +1,8 @@
 // Package relays publishes signed events to, and fetches verified
 // events from, a set of Nostr relays. Every relay is tried
 // independently and reported on separately: a relay that's down is a
-// normal condition, not a fatal one. (A019.)
+// normal condition, not a fatal one (A019). Several relays are used by
+// default, so one relay going away can't stop persona (D005).
 package relays
 
 import (
@@ -9,16 +10,69 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/nbd-wtf/go-nostr"
 )
 
-// Default is used when the caller names no relays. relay.damus.io is
-// deliberately absent: it caused repeated friction across this
-// project (see A018's Log). relay.primal.net was removed by the user
-// (2026-12-01) after it timed out on every publish that day (A019's Log).
-var Default = []string{"wss://nos.lol"}
+// Default is used when the caller names no relays (D005). Each was
+// tested on 2026-12-22 by publishing a kind 3300 claim and a kind 1040
+// proof and reading them back by id, #p and #e. nos.lol holds
+// everything persona published before then. relay.damus.io stays out:
+// it caused repeated friction (A018's Log) and answered only part of
+// the test.
+var Default = []string{"wss://nos.lol", "wss://relay.primal.net", "wss://offchain.pub", "wss://relay.snort.social"}
+
+// Parse reads a relay list as $PERSONA_RELAYS gives it: URLs separated
+// by commas or spaces. Empty means none (use the defaults).
+func Parse(s string) []string {
+	var out []string
+	for _, u := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' }) {
+		if u != "" && !contains(out, u) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+func contains(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// ErrNoRelay means no relay answered: an empty result would read as
+// "nothing there", so it's an error instead.
+var ErrNoRelay = errors.New("relays: no relay answered")
+
+// noneAnswered returns ErrNoRelay with each relay's failure when every
+// result failed, else nil.
+func noneAnswered(rs []Result) error {
+	var errs []string
+	for _, r := range rs {
+		if r.Err == nil {
+			return nil
+		}
+		errs = append(errs, fmt.Sprintf("%s: %v", r.Relay, r.Err))
+	}
+	return fmt.Errorf("%w (%s)", ErrNoRelay, strings.Join(errs, "; "))
+}
+
+// Accepted counts the relays that took a published event.
+func Accepted(rs []Result) int {
+	n := 0
+	for _, r := range rs {
+		if r.Err == nil {
+			n++
+		}
+	}
+	return n
+}
 
 // Result is one relay's outcome.
 type Result struct {
@@ -28,6 +82,8 @@ type Result struct {
 
 // Publish sends evt to every relay concurrently. It refuses an event
 // that doesn't verify, so a malformed event never leaves the machine.
+// The error is ErrNoRelay when no relay took it; the results say which
+// relays did (Accepted counts them).
 func Publish(ctx context.Context, evt *nostr.Event, urls []string) ([]Result, error) {
 	if err := Check(evt); err != nil {
 		return nil, err
@@ -45,15 +101,14 @@ func Publish(ctx context.Context, evt *nostr.Event, urls []string) ([]Result, er
 		}()
 	}
 	wg.Wait()
-	return out, nil
+	return out, noneAnswered(out)
 }
 
 func publishOne(ctx context.Context, evt *nostr.Event, url string) error {
-	r, err := nostr.RelayConnect(ctx, url)
+	r, err := conn(ctx, url)
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
-	defer r.Close()
 	return r.Publish(ctx, *evt)
 }
 
@@ -84,7 +139,9 @@ type Fetched struct {
 
 // Fetch queries every relay concurrently and returns only events that
 // verify and actually match the filter's authors and kinds — a relay
-// is not trusted to have applied the filter honestly.
+// is not trusted to have applied the filter honestly. Events are
+// merged across relays. When no relay answered, the error is
+// ErrNoRelay, never an empty result.
 func Fetch(ctx context.Context, filter nostr.Filter, urls []string) (Fetched, error) {
 	if len(urls) == 0 {
 		return Fetched{}, errors.New("relays: no relays given")
@@ -122,7 +179,7 @@ func Fetch(ctx context.Context, filter nostr.Filter, urls []string) (Fetched, er
 		}
 		return f.Events[i].ID < f.Events[j].ID
 	})
-	return f, nil
+	return f, noneAnswered(f.Results)
 }
 
 func queryOne(ctx context.Context, filter nostr.Filter, url string) ([]*nostr.Event, error) {
@@ -135,21 +192,46 @@ func queryOne(ctx context.Context, filter nostr.Filter, url string) ([]*nostr.Ev
 
 // One connection per relay, reused while it stays up. A check (a
 // release with grants, a revocation chain) makes a dozen queries; a
-// new websocket for each gets public relays to answer 429.
+// new websocket for each gets public relays to answer 429 (and, kept
+// up for days, gets an IP blocked: D005).
+//
+// A relay that can't be reached costs ConnectTimeout once: the failure
+// is remembered for RetryAfter, so the rest of a command's queries
+// skip it instead of each waiting.
 var (
 	connMu sync.Mutex
 	conns  = map[string]*nostr.Relay{}
+	failed = map[string]failure{}
+
+	ConnectTimeout = 8 * time.Second
+	RetryAfter     = 5 * time.Minute
 )
+
+type failure struct {
+	err error
+	at  time.Time
+}
 
 func conn(ctx context.Context, url string) (*nostr.Relay, error) {
 	connMu.Lock()
 	r, ok := conns[url]
+	f, down := failed[url]
 	connMu.Unlock()
 	if ok && r.IsConnected() {
 		return r, nil
 	}
-	r, err := nostr.RelayConnect(ctx, url)
+	if down && time.Since(f.at) < RetryAfter {
+		return nil, f.err
+	}
+	cctx, cancel := context.WithTimeout(ctx, ConnectTimeout)
+	r, err := nostr.RelayConnect(cctx, url)
+	cancel()
 	if err != nil {
+		if ctx.Err() == nil { // the relay's fault, not the caller's deadline
+			connMu.Lock()
+			failed[url] = failure{err, time.Now()}
+			connMu.Unlock()
+		}
 		return nil, err
 	}
 	connMu.Lock()
@@ -159,5 +241,6 @@ func conn(ctx context.Context, url string) (*nostr.Relay, error) {
 		return old, nil
 	}
 	conns[url] = r
+	delete(failed, url)
 	return r, nil
 }

@@ -17,13 +17,16 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 )
 
-// Default is used when the caller names no relays (D005). Each was
-// tested on 2026-12-22 by publishing a kind 3300 claim and a kind 1040
-// proof and reading them back by id, #p and #e. nos.lol holds
-// everything persona published before then. relay.damus.io stays out:
-// it caused repeated friction (A018's Log) and answered only part of
-// the test.
-var Default = []string{"wss://nos.lol", "wss://relay.primal.net", "wss://offchain.pub", "wss://relay.snort.social"}
+// Default is used when the caller names no relays (D005). Chosen on
+// 2026-12-22 by publishing a kind 3300 claim, a kind 1040 proof and a
+// claim dated 30 days back, then reading them back by id, #p and #e,
+// again a while later: a relay has to take old events and keep them to
+// hold a copy of the history (persona relays sync). Left out:
+// offchain.pub and nostr.bitcoiner.social (refuse old events),
+// relay.snort.social (acknowledges events, then doesn't serve them),
+// relay.damus.io (503 to many connections). nos.lol holds everything
+// persona published before then.
+var Default = []string{"wss://nos.lol", "wss://relay.primal.net", "wss://nostr.data.haus", "wss://relay.nostr.wirednet.jp"}
 
 // Parse reads a relay list as $PERSONA_RELAYS gives it: URLs separated
 // by commas or spaces. Empty means none (use the defaults).

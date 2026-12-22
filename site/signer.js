@@ -14,7 +14,7 @@ import { nip19 } from "https://esm.sh/nostr-tools@2.25.2";
 const STORE = "solemn.signer";
 // The relays every page here uses, the same as the persona app's
 // defaults: several, so one relay going away doesn't stop a page.
-export const RELAYS = ["wss://nos.lol", "wss://relay.primal.net", "wss://offchain.pub", "wss://relay.snort.social"];
+export const RELAYS = ["wss://nos.lol", "wss://relay.primal.net", "wss://nostr.data.haus", "wss://relay.nostr.wirednet.jp"];
 // How long a shown nostrconnect code is waited on.
 const CONNECT_WAIT = 10 * 60 * 1000;
 

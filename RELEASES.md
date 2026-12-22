@@ -2,6 +2,22 @@
 
 Newest first. Each release is installed and updated through hearth.
 
+## v0.1.12 — 2026-12-23
+
+- New: persona uses several Nostr relays instead of one, so a single
+  relay going down or turning you away no longer stops it. Reads
+  combine what every relay has; a publish counts when one relay takes
+  it, with a warning if only one did.
+- New: `persona relays` lists the relays in use and checks each.
+  `persona relays sync` copies your claims and their Bitcoin proofs to
+  the relays that lack them.
+- New: choose the relays with the `PERSONA_RELAYS` setting (or
+  `--relay`).
+- Fixed: a relay that doesn't answer now costs a few seconds once,
+  instead of slowing every request.
+- Fixed: when no relay can be reached, persona says so, instead of
+  reporting that nothing was found.
+
 ## v0.1.11 — 2026-12-21
 
 - New: an options menu (⋮) at the top of the app, with "About

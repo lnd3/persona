@@ -1,7 +1,7 @@
 ---
 id: D005
 title: Several relays - publish to and read from more than one relay, so one relay going away can't stop persona
-status: IN_PROGRESS
+status: DONE
 project: P001
 created: 2026-12-22
 updated: 2026-12-22
@@ -148,10 +148,10 @@ already use two relays each.
 - [x] App: relays from the env through the CLI; per-relay results kept
 - [x] Site pages: one shared relay list (signer.js)
 - [x] Note to superplan and hearth (superplan inbox I058)
-- [ ] Run `persona relays sync --key CREATOR_NPUB` once from a place
+- [x] Run `persona relays sync --key CREATOR_NPUB` once from a place
       that reaches nos.lol (through bh2), so the history reaches the
       others
-- [ ] RELEASES.md section; release
+- [x] RELEASES.md section; release (v0.1.12)
 
 ## Log
 
@@ -171,3 +171,12 @@ nos.lol (the history), relay.primal.net, offchain.pub, relay.snort.social.
 2026-12-22 — Built (the user: "build D005"). A dry-run sync showed the
 other relays hold nothing of ours yet: the copy needs one run where
 nos.lol answers.
+
+2026-12-23 — History copied through a bh2 tunnel: 140 events by or
+about cinderapps and the seven build keys. The copy showed which relays
+can hold history: offchain.pub and nostr.bitcoiner.social refuse old
+events, relay.snort.social acknowledges but doesn't serve them,
+relay.damus.io answered 503. Defaults changed to nos.lol,
+relay.primal.net, nostr.data.haus, relay.nostr.wirednet.jp; all three
+new ones hold the full 140, confirmed by a second read. Released in
+v0.1.12 (the user needed it for a tradeflow build key's grant).

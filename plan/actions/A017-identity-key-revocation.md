@@ -5,7 +5,7 @@ status: IN_PROGRESS
 design: D002
 project: P001
 created: 2026-10-23
-updated: 2026-12-01
+updated: 2026-12-23
 ---
 
 ## Context
@@ -126,7 +126,7 @@ old key still working.
 - [x] Persistent alerting (tray/notifications) — built with A019
       stage 3: the running app checks hourly (`internal/watch`) and
       notifies once per new set of claims
-- [ ] Update `internal/trust` to honor revocation
+- [x] Update `internal/trust` to honor revocation (`internal/trust/revoked.go`; since D004 also a compromised-since block)
 - [ ] Real interop test, same discipline as every other claim type:
       publish a real revocation to a real relay, confirm a fresh
       trust computation actually stops weighting the revoked identity

@@ -8,7 +8,7 @@ depends:
   - persona:A019
   - persona:A021
 created: 2026-12-03
-updated: 2026-12-12
+updated: 2026-12-23
 ---
 
 ## Context
@@ -60,8 +60,10 @@ build machine ([[A021]]) wait on it. Decisions made by the user
       prints the tree; `keys import --utility` accepted and ignored
 - [x] Rebuilds on a release grouped by the identity each attester
       answers to; "no main key here" names the keys for `--as`
-- [ ] Release machine: a utility key for persona's releases; persona's
+- [x] Release machine: a utility key for persona's releases; persona's
       `release.json` gets `creator`; sign a real release with it
+      (persona-builds under cinderapps, through hearth-cinderapps, since
+      v0.1.8)
 - [x] Tell hearth the formats: hearth plan/inbox/I005 (`via`, the
       verdict JSON, NIP-32 labels), 2026-12-08
 - [x] Tell superplan the design's id (reply to

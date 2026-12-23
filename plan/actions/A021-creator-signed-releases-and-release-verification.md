@@ -8,7 +8,7 @@ depends:
   - persona:A017
   - persona:A019
 created: 2026-12-01
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 ## Context
@@ -128,8 +128,10 @@ This also works for a download that never goes through hearth.
       - exits non-zero on mismatch, on revocation, or when nothing was
         found.
 - [x] Same check in the app UI: a "Verify a download" panel
-- [ ] Sign persona's own next release with this (dogfood), and record
-      the creator npub in `release.json` and on `solemn.network`
+- [x] Sign persona's own next release with this (dogfood): every
+      release since v0.1.8 is signed under cinderapps' grant by
+      hearth-cinderapps, with `creator` in `release.json`
+- [ ] The creator npub on `solemn.network`, next to "Verified downloads"
 - [x] Document the honest limit on `solemn.network` next to the
       feature
 - [x] Reply from hearth on I004 (creator field, rebuild subject,

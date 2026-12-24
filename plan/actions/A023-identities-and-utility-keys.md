@@ -8,7 +8,7 @@ depends:
   - persona:A019
   - persona:A021
 created: 2026-12-03
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 ## Context
@@ -284,3 +284,10 @@ persona-todo-20261208T120100Z; the user approved the mockup as drawn).
 parent per key, rebuilds grouped by root identity, clearer "no main
 key" message. Checked in Chromium: a key held from two grantors shows
 once, with "also acts for".
+
+2026-12-24 — Fixed (the user saw it): after switching keys, the app kept
+the last key's grants under the new key's name until the relays
+answered, and a late answer could replace the right list. A switch now
+shows the key's last known grants, or "Asking the relays…"; an answer
+for another key is dropped (`/api/grants` and `/api/events` name their
+key). Checked in Chromium against the old page. For v0.1.13.

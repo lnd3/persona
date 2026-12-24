@@ -108,6 +108,17 @@ func TestSeveralKeys(t *testing.T) {
 	if npub(pk) != e.keyView("builds").Npub {
 		t.Fatal("published as the wrong key")
 	}
+	// The page drops an answer for a key it has switched away from, so
+	// the per-key lists name theirs.
+	for _, p := range []string{"/api/grants", "/api/events"} {
+		var got struct{ Npub string }
+		w := e.do(http.MethodGet, p, "", nil)
+		if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code == 200 && (err != nil || got.Npub != e.keyView("builds").Npub) {
+			t.Fatalf("%s names %q (%v)", p, got.Npub, err)
+		} else if w.Code != 200 && p == "/api/grants" {
+			t.Fatalf("%s: %d %s", p, w.Code, w.Body)
+		}
+	}
 	// Every key is watched.
 	if st := e.state(); len(st.Watched) != 3 {
 		t.Fatalf("watched %v", st.Watched)

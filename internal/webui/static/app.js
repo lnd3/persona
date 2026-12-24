@@ -136,6 +136,10 @@ function render(st) {
     return o;
   }));
   if (lastActing !== null && lastActing !== st.acting) {
+    // The lists below are per key: never leave the last key's under this
+    // key's name while the relays answer.
+    showKnownGrants();
+    fill($("event-list"), [li("Asking the relays…", "muted")]);
     refreshGrants();
     refreshEvents();
     renderSites();
@@ -348,21 +352,42 @@ function nodeRow(k, g, also) {
 // ---- Grants of the acting key ----
 
 let grantData = { up: [], down: [] };
+const grantsOf = {}; // npub -> the grants last fetched for that key
+let grantAsk = 0;    // the newest request; an older one's answer is dropped
+
+// showKnownGrants shows what was last fetched for the acting key, or
+// says it's being fetched.
+function showKnownGrants() {
+  grantData = grantsOf[state.npub || ""] || { up: [], down: [] };
+  renderGrants();
+  if (grantsOf[state.npub || ""]) return;
+  $("grant-none").textContent = "Asking the relays…";
+  fill($("grant-up"), [li("Asking the relays…", "muted")]);
+}
 
 async function refreshGrants() {
   if (!state || !state.exists) return;
   const btn = $("grants-refresh");
+  const ask = ++grantAsk;
   btn.disabled = true;
+  btn.textContent = "Refreshing…";
   try {
-    grantData = await api("/api/grants");
+    const d = await api("/api/grants");
+    grantsOf[d.npub] = d;
+    if (ask !== grantAsk || d.npub !== (state.npub || "")) return;
+    grantData = d;
     renderGrants();
   } catch (e) {
+    if (ask !== grantAsk) return;
     fill($("grant-rows"), []);
     $("grant-none").hidden = false;
     $("grant-none").textContent = "Couldn't fetch: " + e.message;
     fill($("grant-up"), []);
   } finally {
-    btn.disabled = false;
+    if (ask === grantAsk) {
+      btn.disabled = false;
+      btn.textContent = "Refresh";
+    }
   }
 }
 
@@ -817,12 +842,16 @@ on("asking", "click", () => {
   box.focus({ preventScroll: true });
 });
 
+let eventAsk = 0; // as grantAsk
+
 async function refreshEvents() {
   if (!state || !state.exists || $("more").hidden) return;
   const btn = $("refresh");
+  const ask = ++eventAsk;
   btn.disabled = true;
   try {
     const data = await api("/api/events");
+    if (ask !== eventAsk || data.npub !== (state.npub || "")) return;
     fill($("event-list"), data.events.length ? data.events.map((e) => {
       const item = li();
       const head = el("div", "kind " + e.kind + " · " + new Date(e.created_at * 1000).toLocaleString() + " · " + e.id.slice(0, 16) + "…", "muted small");
@@ -831,9 +860,9 @@ async function refreshEvents() {
       return item;
     }) : [li("No events found yet.", "muted")]);
   } catch (e) {
-    fill($("event-list"), [li("Couldn't fetch: " + e.message, "bad")]);
+    if (ask === eventAsk) fill($("event-list"), [li("Couldn't fetch: " + e.message, "bad")]);
   } finally {
-    btn.disabled = false;
+    if (ask === eventAsk) btn.disabled = false;
   }
 }
 

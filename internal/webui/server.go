@@ -453,7 +453,7 @@ type eventView struct {
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	pk := s.currentKey()
 	if pk == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"events": []eventView{}})
+		writeJSON(w, http.StatusOK, map[string]any{"npub": "", "events": []eventView{}})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.Timeout)
@@ -471,7 +471,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, eventView{ID: e.ID, Kind: e.Kind, CreatedAt: int64(e.CreatedAt), Content: c, Tags: e.Tags})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"events": out, "rejected": got.Rejected})
+	writeJSON(w, http.StatusOK, map[string]any{"npub": npub(pk), "events": out, "rejected": got.Rejected})
 }
 
 type relayResult struct {

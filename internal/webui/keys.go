@@ -634,10 +634,11 @@ func (s *Server) labels() map[string]string {
 
 // handleGrants returns the acting key's tree: the grants above it
 // (where its authority comes from) and below it (what it handed on).
+// npub says which key the answer is for: the page may have switched.
 func (s *Server) handleGrants(w http.ResponseWriter, r *http.Request) {
 	me := s.currentKey()
 	if me == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"up": []grantView{}, "down": []grantView{}})
+		writeJSON(w, http.StatusOK, map[string]any{"npub": "", "up": []grantView{}, "down": []grantView{}})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.Timeout)
@@ -648,7 +649,7 @@ func (s *Server) handleGrants(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	labels := s.labels()
-	writeJSON(w, http.StatusOK, map[string]any{"up": s.grantViews(up, me, labels), "down": s.grantViews(down, me, labels)})
+	writeJSON(w, http.StatusOK, map[string]any{"npub": npub(me), "up": s.grantViews(up, me, labels), "down": s.grantViews(down, me, labels)})
 }
 
 // handleGrant gives a grant from the acting key. A grantee that's a

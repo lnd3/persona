@@ -1,7 +1,7 @@
 ---
 id: D006
 title: Own devices share what persona knows locally, over cindertunnel when it's there - records and settings, not keys
-status: IDEA
+status: IN_PROGRESS
 project: P001
 created: 2026-12-24
 updated: 2026-12-24
@@ -36,9 +36,9 @@ it keeps only on the computer that made it:
 |---|---|---|
 | Signed-event records: event id, key npub, device, time noted | yes | set union; never removed |
 | Unfinished proofs | yes | union; finished once any device finishes it |
-| Watched keys | yes | set union, as `watch.SaveKeys` already never drops one |
+| Watched keys | yes | kept apart and watched too, but never counted as keys held here (see 2) |
 | Key names | yes | per npub, last change wins; this device's own name for a key it holds always stays |
-| Relay settings | offered | shown as "your laptop uses …", applied only on a click |
+| Relay settings | shown | "It uses other relays: …"; persona's relays are an environment variable, so nothing to apply |
 | Website connections and permissions | **no** | two devices would both answer the same sign-in request |
 | Private keys, passphrases, unlocked state | **no** | see 3 |
 
@@ -56,6 +56,9 @@ report a thief's grant as "signed here" and hide it everywhere else.
   *laptop*", with **That was me** and **Not me**. Only the user's answer
   on this device clears it here.
 - One that no device reports is a full alert, as today.
+- **Keys another device holds are watched, not trusted.** A succession
+  to one of them stays an alert: otherwise a hacked device could list
+  the thief's key as its own.
 - `persona watch` and `release resign` follow the same split. `resign`
   works only from what was signed here.
 
@@ -92,7 +95,9 @@ report a thief's grant as "signed here" and hide it everywhere else.
   from friends. persona checks the signed membership chain itself
   (cinder D031 allows that) rather than taking the agent's word.
 - An incoming proof is checked before it's stored: it parses
-  (`ots.Parse`, size cap included) and is for the event id it claims.
+  (`ots.Parse`, size cap included), is for the event id it claims, and
+  names only the calendars persona uses (upgrading asks whatever address
+  the proof gives).
 - Records are bounded in size and number per device. Names from another
   device are shown as text only.
 - A device removed from My devices can't send any more. What it sent
@@ -133,11 +138,11 @@ Each is useful by itself, and each waits for the user's go-ahead.
   nothing breaks without sharing.
 - **Which device hosts,** and what happens while it's off. Items should
   wait in the queue; check that against cindertunnel.
-- **Who finishes a proof** that several devices hold. Publishing it
-  twice is harmless but untidy; the device that made it could go first,
-  the others after a day.
-- **Is "That was me" itself shared?** It would save clicking on every
-  device, but it weakens section 2. Leaning no.
+- **Leaving a key out for good.** `--key` chooses per file; with
+  cindertunnel it has to be a lasting setting per key.
+
+Settled in stage 1 ([[A025]]): the device that made a proof goes first,
+others after a day; "That was me" isn't shared.
 
 ## Log
 
@@ -148,3 +153,7 @@ D039; the cindertunnel API itself hasn't been tried from persona.
 
 2026-12-24 — The user: needing a license on the hosting device is fine.
 cindertunnel stays the transport; the relays stay the fallback.
+
+2026-12-24 — Stage 1 built ([[A025]]). Building it added two rules to
+sections 2 and 5: another device's keys are never "ours", and a shared
+proof may name only known calendars.

@@ -143,3 +143,38 @@ the app, hourly) tells you about revocations you didn't make.
 other with `persona release sign --dir` from its release folder.
 Readers on persona v0.1.8 or older still see the revocation, but
 count from the revocation's block, not the one you name.
+
+## 5. persona on two computers
+
+When the same key is on two computers, each one warns about grants the
+other made: it can't tell them from a thief's. Give each computer the
+other's records, and the warning says which device made the grant.
+
+On the laptop:
+
+    persona devices name laptop
+    persona devices export --out laptop.json
+
+On the desktop:
+
+    persona devices import laptop.json
+
+In the app: ⋮, "Your devices". Do the same the other way round, and
+again whenever you like; reading a file twice does no harm.
+
+The desktop now says "laptop says it signed this" and asks whether it
+was you. **Another device's word never removes a warning, only your
+answer does,** because the other device may be the one that was hacked.
+On the command line:
+
+    persona watch
+    persona devices mine EVENT-ID        # or: not-mine
+
+The file has no private keys. It does say which keys belong together,
+so keep it private; `--key LABEL` shares only the keys you name. It
+also carries timestamps still waiting for Bitcoin, so they aren't lost
+with the computer that made them: the other device's app finishes them
+after a day (`persona devices upgrade` does it now).
+
+A new computer is better off with its own key and a grant (recipe 1)
+than with a copy of your identity's key.

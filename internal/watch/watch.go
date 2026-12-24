@@ -78,12 +78,25 @@ type Source interface {
 // Check looks up every claim about each of keys. ours is every key the
 // owner holds (normally the same set).
 func Check(ctx context.Context, src Source, keys []string, now time.Time) (Report, error) {
+	return CheckAlso(ctx, src, keys, nil, now)
+}
+
+// CheckAlso is Check that also looks up claims about the keys in also:
+// those another of the owner's devices says it holds (D006). They never
+// count as held here, so a claim handing an identity to one of them
+// stays an alert; a hacked device could otherwise vouch for a thief.
+func CheckAlso(ctx context.Context, src Source, keys, also []string, now time.Time) (Report, error) {
 	rep := Report{Checked: now, Keys: keys}
 	ours := map[string]bool{}
 	for _, k := range keys {
 		ours[k] = true
 	}
-	for _, k := range keys {
+	for _, k := range also {
+		if !slices.Contains(rep.Keys, k) {
+			rep.Keys = append(slices.Clip(rep.Keys), k)
+		}
+	}
+	for _, k := range rep.Keys {
 		about, err := src.About(ctx, k)
 		if err != nil {
 			return rep, err

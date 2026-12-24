@@ -17,6 +17,7 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 
 	"github.com/lnd3/persona/internal/attestation"
+	"github.com/lnd3/persona/internal/devices"
 	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keyring"
@@ -146,6 +147,10 @@ type foreignView struct {
 	Grantee string `json:"grantee"`
 	What    string `json:"what"`
 	EventID string `json:"event_id"`
+	// Device names the owner's other devices that say they signed it, and
+	// Answer is what the user said here about that (D006).
+	Device string `json:"device,omitempty"`
+	Answer string `json:"answer,omitempty"`
 }
 
 func (s *Server) state() stateResp {
@@ -159,9 +164,12 @@ func (s *Server) state() stateResp {
 	st := stateResp{Version: s.cfg.Version, Keystore: s.cfg.Keystore.Path, Exists: len(entries) > 0,
 		Acting: s.acting, WatchErr: s.watchErr, Checking: s.checking, Relays: s.cfg.Relays,
 		EveryMin: int(s.cfg.WatchEvery / time.Minute), IdleMin: int(s.cfg.Idle / time.Minute),
-		Watched: []string{}, Keys: []keyView{}, Foreign: s.foreign}
-	if st.Foreign == nil {
-		st.Foreign = []foreignView{}
+		Watched: []string{}, Keys: []keyView{}, Foreign: []foreignView{}}
+	for _, f := range s.foreign {
+		f.Device, f.Answer = s.shared.By(f.EventID), s.shared.Answered(f.EventID)
+		if f.Answer != devices.Mine {
+			st.Foreign = append(st.Foreign, f)
+		}
 	}
 	for _, k := range watched {
 		st.Watched = append(st.Watched, npub(k))
@@ -191,7 +199,7 @@ func (s *Server) state() stateResp {
 		v := &reportView{Checked: rep.Checked.UTC().Format(time.RFC3339), Alerts: rep.Alerts(), Findings: []findingView{}}
 		for _, f := range rep.Findings {
 			v.Findings = append(v.Findings, findingView{Key: npub(f.Key), ClaimType: f.ClaimType,
-				Attester: npub(f.Attester), Value: f.Value, EventID: f.EventID, Mine: f.Mine})
+				Attester: npub(f.Attester), Value: f.Value, EventID: f.EventID, Mine: f.Mine, Device: s.shared.By(f.EventID)})
 		}
 		st.Report = v
 		if v.Alerts > 0 {
@@ -938,18 +946,21 @@ func (s *Server) checkForeign(ctx context.Context) ([]foreignView, error) {
 // UpgradeTimestamps finishes pending timestamps for every key and
 // publishes the finished proofs. The watch loop runs it.
 func (s *Server) UpgradeTimestamps(ctx context.Context) {
-	for _, e := range s.entries() {
-		_, _ = ots.UpgradeDir(ctx, otsDir(e), s.cfg.Timeout, func(ctx context.Context, evt *nostr.Event) error {
-			res, err := s.cfg.Publish(ctx, evt)
-			if err != nil {
-				return err
+	publish := func(ctx context.Context, evt *nostr.Event) error {
+		res, err := s.cfg.Publish(ctx, evt)
+		if err != nil {
+			return err
+		}
+		for _, x := range res {
+			if x.Err == nil {
+				return nil
 			}
-			for _, x := range res {
-				if x.Err == nil {
-					return nil
-				}
-			}
-			return errors.New("no relay took the proof")
-		})
+		}
+		return errors.New("no relay took the proof")
 	}
+	for _, e := range s.entries() {
+		_, _ = ots.UpgradeDir(ctx, otsDir(e), s.cfg.Timeout, publish)
+	}
+	// Another device's proofs: that device goes first (D006).
+	_, _ = ots.UpgradeOlder(ctx, s.devices().ProofDir(), s.cfg.Now().Add(-devices.ProofWait), s.cfg.Timeout, publish)
 }

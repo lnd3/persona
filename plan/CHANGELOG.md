@@ -25,3 +25,5 @@ Format: `YYYY-MM-DD | ID | old_status → new_status | note`
 2026-12-23 | D005 | IDEA → DONE | Four default relays chosen by whether they keep old events, PERSONA_RELAYS, relays sync; history copied; v0.1.11 verified; released in v0.1.12
 2026-12-24 | A024 | NEW → DONE | persona ots upgrade reports calendar failures and exits non-zero for a proof it couldn't check or publish; for v0.1.13
 2026-12-24 | D006 | NEW → IDEA | Own devices share what persona knows locally (records and settings, not keys), over cindertunnel when it's there
+2026-12-24 | D006 | IDEA → IN_PROGRESS | Stage 1 started by the user
+2026-12-24 | A025 | NEW → DONE | Own devices share records through a file; the watch names the device; only the user's answer clears a warning

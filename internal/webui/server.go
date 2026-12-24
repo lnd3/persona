@@ -46,6 +46,7 @@ import (
 
 	persona "github.com/lnd3/persona"
 	"github.com/lnd3/persona/internal/bunker"
+	"github.com/lnd3/persona/internal/devices"
 	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keyring"
@@ -130,7 +131,8 @@ type Server struct {
 	watchErr string
 	notified []string // alert event ids last reported through OnAlert
 	foreign  []foreignView
-	foreignN []string // foreign grant ids last reported through OnForeign
+	shared   devices.Snapshot // what the owner's other devices reported
+	foreignN []string         // foreign grant ids last reported through OnForeign
 	checking bool
 	bunker   *bunker.Service
 	mixPool  *seedmix.Pool // movement for the next new key
@@ -277,7 +279,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		limit := int64(maxBody)
+		if r.URL.Path == "/api/devices/import" {
+			limit = devices.MaxFile + 1 // a whole records file
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 	}
 	s.mu.Lock()
 	s.active = s.cfg.Now()
@@ -303,6 +309,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleImportText(w, r)
 	case r.URL.Path == "/api/act-as" && r.Method == http.MethodPost:
 		s.handleActAs(w, r)
+	case r.URL.Path == "/api/devices" && r.Method == http.MethodGet:
+		s.handleDevices(w, r)
+	case r.URL.Path == "/api/devices/export" && r.Method == http.MethodGet:
+		s.handleDevicesExport(w, r)
+	case r.URL.Path == "/api/devices/import" && r.Method == http.MethodPost:
+		s.handleDevicesImport(w, r)
+	case r.URL.Path == "/api/devices/name" && r.Method == http.MethodPost:
+		s.handleDevicesName(w, r)
+	case r.URL.Path == "/api/devices/forget" && r.Method == http.MethodPost:
+		s.handleDevicesForget(w, r)
+	case r.URL.Path == "/api/devices/answer" && r.Method == http.MethodPost:
+		s.handleDevicesAnswer(w, r)
 	case r.URL.Path == "/api/tree" && r.Method == http.MethodGet:
 		s.handleTree(w, r)
 	case r.URL.Path == "/api/grants" && r.Method == http.MethodGet:
@@ -418,6 +436,7 @@ type findingView struct {
 	Value     string `json:"value"`
 	EventID   string `json:"event_id"`
 	Mine      bool   `json:"mine"`
+	Device    string `json:"device,omitempty"` // the owner's device that says it signed it
 }
 
 func npub(hex string) string {
@@ -561,7 +580,7 @@ func (s *Server) Check(ctx context.Context) {
 	var rep watch.Report
 	if err == nil {
 		c, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
-		rep, err = watch.Check(c, s.cfg.Source, keys, s.cfg.Now())
+		rep, err = watch.CheckAlso(c, s.cfg.Source, keys, s.loadShared().Watched(), s.cfg.Now())
 		cancel()
 	}
 	s.mu.Lock()
@@ -589,12 +608,16 @@ func (s *Server) Check(ctx context.Context) {
 		return // the next check tries again; revocation results above stand
 	}
 	var fids []string
-	for _, f := range foreign {
-		fids = append(fids, f.EventID)
-	}
 	s.mu.Lock()
+	for _, f := range foreign {
+		if s.shared.Answered(f.EventID) != devices.Mine {
+			fids = append(fids, f.EventID)
+		}
+	}
 	s.foreign = foreign
-	freshF := len(fids) > 0 && !slices.Equal(fids, s.foreignN)
+	// Only a grant not reported before is news: answering one must not
+	// announce the rest again.
+	freshF := slices.ContainsFunc(fids, func(id string) bool { return !slices.Contains(s.foreignN, id) })
 	if len(fids) > 0 {
 		s.foreignN = fids
 	}

@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -146,6 +147,33 @@ func Upgrade(ctx context.Context, data []byte) ([]byte, bool, error) {
 		return out, false, fmt.Errorf("ots: %d of %d calendars couldn't be asked: %w", len(failed), len(pending), errors.Join(failed...))
 	}
 	return out, false, nil
+}
+
+// CheckPending checks a proof that came from elsewhere before it's kept:
+// it parses, is for eventID, and waits on Calendars only. Upgrade asks
+// whatever address a proof names, so a planted one could otherwise make
+// persona contact any server.
+func CheckPending(data []byte, eventID string) error {
+	d, err := eventDigest(eventID)
+	if err != nil {
+		return err
+	}
+	f, err := Parse(data)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(f.Digest, d[:]) {
+		return errors.New("ots: the proof is for another event")
+	}
+	if len(f.Sequences) == 0 {
+		return errors.New("ots: an empty proof")
+	}
+	for _, seq := range f.Sequences {
+		if url := seq.GetAttestation().CalendarServerURL; url != "" && !slices.Contains(Calendars, strings.TrimSuffix(url, "/")) {
+			return errors.New("ots: the proof names an unknown calendar")
+		}
+	}
+	return nil
 }
 
 // notYet reports whether a calendar's error only means it's still

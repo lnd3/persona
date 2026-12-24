@@ -119,7 +119,7 @@ func (a *app) run(args []string) error {
 		return a.launch(false)
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprint(a.stdout, usage+revocationUsage+releaseUsage+uiUsage+keysUsage+grantUsage+relaysUsage)
+		fmt.Fprint(a.stdout, usage+revocationUsage+releaseUsage+uiUsage+keysUsage+grantUsage+relaysUsage+devicesUsage)
 		return nil
 	}
 	cmd, rest := args[0], args[1:]
@@ -139,6 +139,8 @@ func (a *app) run(args []string) error {
 		return a.cmdKeys(rest)
 	case "relays":
 		return a.cmdRelays(rest)
+	case "devices":
+		return a.cmdDevices(rest)
 	case "grant":
 		return a.cmdGrant(rest)
 	case "init":

@@ -78,7 +78,10 @@ function daysLeft(iso) { return Math.ceil((Date.parse(iso) - Date.now()) / 86400
 
 const short = (npub) => npub ? npub.slice(0, 12) + "…" + npub.slice(-4) : "";
 const initial = (label) => (label || "?").slice(0, 1).toUpperCase();
-const keyName = (label, npub) => label || short(npub);
+// deviceNames: npub -> what another of your devices calls a key that isn't
+// here. Its word only, so it always comes with the device's name.
+let deviceNames = {};
+const keyName = (label, npub) => label || deviceNames[npub] || short(npub);
 
 // chip shows a grant's state the way the tree and the tables both do.
 // A grant from /api/grants says "accepted"; one from /api/tree says
@@ -208,15 +211,35 @@ function renderWatch(st) {
   fill($("alert-list"), alerts.map(finding));
   fill($("advice"), (st.advice || []).map((a) => li(a)));
   $("foreign").hidden = st.foreign.length === 0;
-  fill($("foreign-list"), st.foreign.map((f) =>
-    li(f.label + " granted " + f.grantee + ": " + f.what + " (event " + f.event_id.slice(0, 16) + "…)")));
+  fill($("foreign-list"), st.foreign.map(foreignItem));
+}
+
+// foreignItem is a grant not made here. Your other device saying it made
+// it doesn't clear it: only your answer does.
+function foreignItem(f) {
+  const item = li(f.label + " granted " + f.grantee + ": " + f.what + " (event " + f.event_id.slice(0, 16) + "…)");
+  if (!f.device) return item;
+  if (f.answer === "not-me") {
+    item.append(el("div", f.device + " says it signed this, and you said it wasn't you. Someone may be using " + f.device +
+      " or the key: withdraw the grant, and check that device.", "bad"));
+    return item;
+  }
+  const row = el("div", f.device + " says it signed this. Was it you? ");
+  row.append(button("That was me", () => answerForeign(f, "me"), "quiet small"), " ", button("Not me", () => answerForeign(f, "not-me"), "quiet small"));
+  item.append(row);
+  return item;
+}
+
+async function answerForeign(f, answer) {
+  try { render(await api("/api/devices/answer", { id: f.event_id, answer })); showError(""); } catch (e) { showError(e.message); }
 }
 
 function finding(f) {
   const item = li();
   const tag = span(f.mine ? "yours" : "alert", "chip " + (f.mine ? "ok" : "bad"));
   const kind = f.claim_type.endsWith("key_successor") ? "accepts the identity of" : "revokes";
-  item.append(tag, document.createTextNode(" " + f.attester + " " + kind + " " + f.key + " — " + f.value));
+  item.append(tag, document.createTextNode(" " + f.attester + " " + kind + " " + f.key + " — " + f.value +
+    (f.device ? " (" + f.device + " says it signed this)" : "")));
   return item;
 }
 
@@ -1261,10 +1284,65 @@ document.addEventListener("click", (ev) => {
 });
 
 showView();
-refreshState().then(() => { refreshGrants(); refreshSites(); refreshTree(); });
+refreshState().then(() => { refreshDevices().catch(() => {}); refreshGrants(); refreshSites(); refreshTree(); });
 setInterval(refreshSites, 2000);
 setInterval(refreshState, 30000);
 setInterval(refreshTree, 300000);
+
+// ---- Your other devices ----
+
+function renderDevices(d) {
+  $("device-name").value = d.self.name;
+  deviceNames = {};
+  for (const x of d.devices) for (const k of x.keys) deviceNames[k.npub] = k.label + " on " + x.name;
+  fill($("device-list"), d.devices.length ? d.devices.map((x) => {
+    const item = li();
+    item.append(el("strong", x.name), span(" · " + x.signed + " signed · records from " + ago(x.made) + " ", "muted"),
+      button("Remove", () => {
+        if (window.confirm("Remove the records from " + x.name + " on this computer? Your answers stay.")) deviceAction("/api/devices/forget", { id: x.id });
+      }, "quiet small"));
+    if (x.keys.length) item.append(el("div", "Keys: " + x.keys.map((k) => k.label).join(", "), "muted small"));
+    if (x.relays && x.relays.join() !== state.relays.join()) item.append(el("div", "It uses other relays: " + x.relays.join(", "), "muted small"));
+    return item;
+  }) : [li("No records from another device yet.", "muted")]);
+  if (grantsOf[state.npub || ""]) renderGrants(); // with the names
+}
+
+async function refreshDevices() { renderDevices(await api("/api/devices")); }
+
+function deviceResult(text, bad) {
+  $("device-result").textContent = text;
+  $("device-result").className = bad ? "bad" : "ok";
+}
+
+async function deviceAction(path, body, done) {
+  try { renderDevices(await api(path, body)); deviceResult(done || ""); await refreshState(); } catch (e) { deviceResult(e.message, true); }
+}
+
+on("devices-open", "click", async () => {
+  $("options").open = false;
+  deviceResult("");
+  try { await refreshDevices(); $("devices-dlg").showModal(); } catch (e) { showError(e.message); }
+});
+on("devices-close", "click", () => $("devices-dlg").close());
+on("device-name-form", "submit", (ev) => {
+  ev.preventDefault();
+  deviceAction("/api/devices/name", { name: $("device-name").value }, "Saved. The others see it in the next file.");
+});
+on("device-import", "click", () => $("device-file").click());
+on("device-file", "change", async () => {
+  const f = $("device-file").files[0];
+  $("device-file").value = "";
+  if (!f) return;
+  try {
+    const res = await fetch("/api/devices/import", { method: "POST", headers: { "Content-Type": "application/json", "X-Persona": "1" }, body: f });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.error);
+    await refreshDevices();
+    await refreshState();
+    deviceResult("From " + r.device.name + ": " + r.signed + " new signed, " + r.proofs + " waiting timestamps.");
+  } catch (e) { deviceResult(e.message, true); }
+});
 
 // ---- About: the version and its release notes ----
 

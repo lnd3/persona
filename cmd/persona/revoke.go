@@ -16,6 +16,7 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
+	"github.com/lnd3/persona/internal/devices"
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keystore"
 	"github.com/lnd3/persona/internal/ots"
@@ -502,7 +503,15 @@ func (a *app) printElsewhere(ctx context.Context, c *common, esplora string, key
 		}
 	}
 	src := revocation.RelaySource{URLs: c.relayList()}
-	el, err := watch.SignedElsewhere(ctx, src.Authored, keys, ots.Known(dir), heights, nil)
+	// Another device's word never hides a claim: only what you answered
+	// here does (D006).
+	var dev devices.Snapshot
+	if ring, err := a.ring(c); err == nil {
+		if dev, err = (devices.Store{Root: ring.Root}).Load(); err != nil {
+			fmt.Fprintf(a.stderr, "  (couldn't read your other devices' records: %v)\n", err)
+		}
+	}
+	el, err := watch.SignedElsewhere(ctx, src.Authored, keys, dev.Confirmed(ots.Known(dir)), heights, nil)
 	if err != nil {
 		fmt.Fprintf(a.stderr, "  (couldn't list what your keys signed: %v)\n", err)
 		return
@@ -510,13 +519,24 @@ func (a *app) printElsewhere(ctx context.Context, c *common, esplora string, key
 	if len(el.Foreign) == 0 {
 		return
 	}
+	reported := false
 	fmt.Fprintf(a.stdout, "signed with your key(s), but not on this computer (%d):\n", len(el.Foreign))
 	for _, m := range el.Foreign {
 		at := "not timestamped yet"
 		if m.Height > 0 {
 			at = fmt.Sprintf("block %d", m.Height)
 		}
-		fmt.Fprintf(a.stdout, "  %s  %s  %s  by %s\n", m.EventID[:12], at, m.ClaimType, npubOf(m.Key))
+		by := ""
+		if d := dev.By(m.EventID); d != "" {
+			by, reported = "  (signed on "+d+", it says)", true
+			if dev.Answered(m.EventID) == devices.NotMine {
+				by = "  (signed on " + d + ", it says; you said it wasn't you)"
+			}
+		}
+		fmt.Fprintf(a.stdout, "  %s  %s  %s  by %s%s\n", m.EventID[:12], at, m.ClaimType, npubOf(m.Key), by)
+	}
+	if reported {
+		fmt.Fprintln(a.stdout, "For those your other devices signed: persona devices mine EVENT-ID stops listing one here.")
 	}
 	fmt.Fprintf(a.stdout, "If these aren't yours, your key is stolen: persona migrate --since-block %d\n"+
 		"(everything the key signed from that block on stops counting, yours included; re-sign what you want kept)\n", el.Suggest)
@@ -566,6 +586,12 @@ func (a *app) otsUpgrade(c *common, timeout time.Duration) error {
 	if err != nil {
 		return err
 	}
+	return a.upgradeProofs(c, dir, timeout, "persona ots upgrade")
+}
+
+// upgradeProofs is otsUpgrade for the proofs in dir; again is the
+// command to run once more.
+func (a *app) upgradeProofs(c *common, dir string, timeout time.Duration, again string) error {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.ots"))
 	if len(files) == 0 {
 		fmt.Fprintln(a.stderr, "no pending timestamps")
@@ -594,7 +620,7 @@ func (a *app) otsUpgrade(c *common, timeout time.Duration) error {
 		fmt.Fprintf(a.stderr, "%d still pending; run again later\n", waiting)
 	}
 	if failed > 0 {
-		return fmt.Errorf("%d timestamp(s) couldn't be checked or published; run 'persona ots upgrade' again", failed)
+		return fmt.Errorf("%d timestamp(s) couldn't be checked or published; run '%s' again", failed, again)
 	}
 	return nil
 }

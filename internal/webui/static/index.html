@@ -28,6 +28,7 @@
   <details id="options" class="switch options">
     <summary aria-label="Options" title="Options">⋮</summary>
     <ul class="menu">
+      <li><button id="devices-open" type="button">Your devices</button></li>
       <li><button id="about-open" type="button">About persona</button></li>
     </ul>
   </details>
@@ -333,6 +334,28 @@
       <button type="submit" value="close">Close</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="devices-dlg" aria-labelledby="devices-title">
+  <h1 id="devices-title">Your devices</h1>
+  <p class="muted">Tell your other computers what persona knows only on this one: which claims it signed,
+    your names for keys, and timestamps still waiting. Private keys are never included.</p>
+  <form id="device-name-form">
+    <div class="fields">
+      <label class="grow-field">This device's name <input id="device-name" maxlength="40" autocomplete="off" required></label>
+      <button type="submit" class="small">Save name</button>
+    </div>
+  </form>
+  <div class="actions">
+    <a id="device-export" class="button" href="/api/devices/export" download>Save this device's records</a>
+    <button id="device-import" type="button">Read another device's records…</button>
+    <input id="device-file" type="file" accept=".json,application/json" aria-label="Another device's records file" hidden>
+  </div>
+  <p class="muted small">Save the file here, move it to the other device, and read it there. It links your keys
+    together, so keep it private.</p>
+  <p id="device-result" role="status"></p>
+  <ul id="device-list"></ul>
+  <div class="dlg-actions"><button id="devices-close" type="button" class="quiet">Close</button></div>
 </dialog>
 
 <dialog id="import-dlg" aria-labelledby="import-title">

@@ -23,3 +23,5 @@ Format: `YYYY-MM-DD | ID | old_status → new_status | note`
 2026-12-10 | D004 | NEW → DONE | Compromised since a block: --since-block on revoke/migrate/guardian revoke/grant withdraw, readers honour it, watch suggests the block, release resign (v0.1.9)
 2026-12-22 | D005 | NEW → IDEA | Several relays, planned after nos.lol blocked this machine's IP and v0.1.11 couldn't verify
 2026-12-23 | D005 | IDEA → DONE | Four default relays chosen by whether they keep old events, PERSONA_RELAYS, relays sync; history copied; v0.1.11 verified; released in v0.1.12
+2026-12-24 | A024 | NEW → DONE | persona ots upgrade reports calendar failures and exits non-zero for a proof it couldn't check or publish; for v0.1.13
+2026-12-24 | D006 | NEW → IDEA | Own devices share what persona knows locally (records and settings, not keys), over cindertunnel when it's there

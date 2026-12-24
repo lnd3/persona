@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-23 04:33:06 UTC*
+*Last updated: 2026-12-24 10:11:21 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -31,6 +31,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [D003](designs/D003-identities-and-utility-keys.md) | Several identities in one app, and grants - decentralized permission control by two-way attestation (time-limited capabilities, attenuated down a chain, withdrawable) | IN_PROGRESS | P001 | (link if applicable) |
 | [D004](designs/D004-compromised-since-a-block.md) | Compromised since a block - a revocation or grant withdrawal that voids a thief's timely claims | DONE | P001 | (link if applicable) |
 | [D005](designs/D005-several-relays.md) | Several relays - publish to and read from more than one relay, so one relay going away can't stop persona | DONE | P001 | (link if applicable) |
+| [D006](designs/D006-own-devices-share-what-persona-knows.md) | Own devices share what persona knows locally, over cindertunnel when it's there - records and settings, not keys | IDEA | P001 | (link if applicable) |
 
 ---
 
@@ -61,6 +62,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [A021](actions/A021-creator-signed-releases-and-release-verification.md) | Creator-signed releases and a release verification procedure (who made it, who reproduced it, is the creator's key still good) | IN_PROGRESS | D001 | TBD |
 | [A022](actions/A022-websites-sign-through-the-app.md) | Websites sign through the app - NIP-46 remote signing, and solemn.network's signing steps opened in the app | DONE | D001 | TBD |
 | [A023](actions/A023-identities-and-utility-keys.md) | Several identities in the app, and grants - two-way attested, time-limited, withdrawable capabilities (D003) | IN_PROGRESS | D003 | TBD |
+| [A024](actions/A024-ots-upgrade-says-when-it-fails.md) | persona ots upgrade says when a calendar or publish fails, and exits non-zero | DONE | D002 | TBD |
 
 ---
 

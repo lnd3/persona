@@ -42,29 +42,38 @@ Nostr relays and self-run infrastructure both remain open options
   someone's guardians) — state this honestly wherever the mechanism
   is described, don't market around it.
 
-## Handoff note (2026-09-21) — read this first if you're new here
+## Steering, at session start
 
-Design (P001/D001) is complete but **the whole build is blocked** on
-`cinder`'s P004/L402 (not yet built — see `cinder`'s own D005 for the
-write-path spec once implemented). Both this project's sybil-
-resistance payments and its sign-in billing need L402 to exist
-somewhere real to call — there isn't yet a smaller independent slice
-to start on the way there was for `EphemNet`'s DNS server. Check
-`cinder`'s P004 status before starting anything here.
+superplan steers this repo with plain files. At the start of a session,
+list `~/repos/superplan/steering/outbox/persona-*.md` (this repo's name,
+any case) and read those with `status: PENDING`. Bring them to the
+user: they are planning input, so start no work from them until the
+user says so. Answer through superplan's inbox, naming the note's full
+file name, so the reply is found under it. superplan never edits a
+published note; a correction comes as a new note with `supersedes:`.
 
-**Real open design questions, not yet resolved, worth tackling once
-unblocked (see D001's Open Questions for full detail):**
-- Where this actually runs — own relays, the public Nostr network, or
-  `EphemNet`-routed self-hosted relays (now concretely possible, not
-  yet chosen)
-- Nostr interop scope — full compatibility vs. a deliberately separate
-  fork
-- Bonding/slashing mechanics for disputed attestations — flagged as
-  genuinely hard mechanism design, not just unwritten
-- `claim_type` namespace governance — Nostr has NIPs; this doesn't
-  have an equivalent yet
-- The GDPR/right-to-erasure tension with an append-only public
-  attestation history — untouched so far, worth resolving before any
-  real personal data flows through this
+## Plan upkeep, during the work
+
+Update `plan/` as things happen, not at the end of the session: a Log
+line in the action right after a decision, a finished task, a blocker,
+or a turn into unplanned work. When something finishes, check one level
+up (action, design, project) for what that changes. A line written at
+the time says what happened and why; one written later says what is
+remembered. The full rule: lplan's `WORKFLOW.md`, "Bubbling Up"
+(`~/repos/superplan/deps/lplan/WORKFLOW.md`).
+
+`plan/FOCUS.md` is rewritten each session, but its `## Parked` section
+is carried over as it stands. On "park it", add the thread there (next
+step, open question, blocker); remove an entry only when it is picked
+up or the user drops it. bridge's Parked list reads this section.
+
+## Where things stand
+
+persona is built and released (the app, the CLI and solemn.network);
+nothing is blocked on `cinder`'s L402 any more. Read `plan/FOCUS.md` for
+the current state and what's next, and `RELEASES.md` for what has
+shipped. D001's "Open Questions" records how the original design
+questions (relays, Nostr interop, bonding, claim type names, erasure)
+were settled, and what is still open within them.
 
 See `superplan`'s M002 for the wider four-repo picture.

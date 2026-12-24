@@ -47,4 +47,4 @@ Reading the code showed why nothing reported it:
 ## Log
 
 2026-12-24 — Found while checking steering; built on the user's OK. All
-tests pass. Not released yet.
+tests pass. In v0.1.13.

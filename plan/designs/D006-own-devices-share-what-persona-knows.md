@@ -128,9 +128,6 @@ Each is useful by itself, and each waits for the user's go-ahead.
 
 ## Open
 
-- **The license:** is it fine that sharing needs one licensed device,
-  or should persona be free over My devices? That's the user's and
-  cinder's to decide.
 - **A lapsed license:** cinder cuts apps off at that point, except
   notevault and quorumwallet. Stopping is fine for persona, since
   nothing breaks without sharing.
@@ -148,3 +145,6 @@ Each is useful by itself, and each waits for the user's go-ahead.
 Design only, no code. Checked against persona's code (`ots.Known`,
 `checkForeign`, `watch.SaveKeys`) and cinder's D030, D031, D036 and
 D039; the cindertunnel API itself hasn't been tried from persona.
+
+2026-12-24 — The user: needing a license on the hosting device is fine.
+cindertunnel stays the transport; the relays stay the fallback.

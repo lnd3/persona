@@ -2,6 +2,20 @@
 
 Newest first. Each release is installed and updated through hearth.
 
+## v0.1.13 — 2026-12-24
+
+- Fixed: switching between keys in the app no longer shows the last
+  key's grants and events under the new key's name while the relays
+  answer. You see what was last known for that key, or that it's being
+  fetched.
+- Fixed: `persona ots upgrade` now says when a timestamp calendar
+  couldn't be reached, instead of saying the timestamp isn't in a
+  Bitcoin block yet.
+- Changed: `persona ots upgrade` ends with an error when a timestamp
+  couldn't be checked or published. One that is only waiting for a
+  block is still not an error.
+- Fixed: one slow timestamp calendar no longer holds up the others.
+
 ## v0.1.12 — 2026-12-23
 
 - New: persona uses several Nostr relays instead of one, so a single

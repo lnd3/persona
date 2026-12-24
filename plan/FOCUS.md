@@ -19,10 +19,9 @@
 - **nos.lol still blocks this machine's IP** (since 2026-12-22; cause
   not proven, hearth-cinderapps' finish loop the main suspect; superplan
   inbox I053). persona no longer depends on it.
-- **Not released yet:** `persona ots upgrade` says when a calendar
-  couldn't be asked, and exits non-zero for a proof it couldn't check
-  or publish ([[A024]]); switching keys in the app no longer shows the
-  last key's grants ([[A023]]). For v0.1.13.
+- **v0.1.13 tagged here 2026-12-24, not pushed yet** (the user pushes):
+  `persona ots upgrade` says when it fails ([[A024]]); switching keys in
+  the app no longer shows the last key's grants ([[A023]]).
 - **The site** reads the latest version from hearth's catalog every
   10 minutes; no redeploy needed for a release.
 
@@ -30,8 +29,8 @@
 
 ## Next
 
-0. **v0.1.13** with [[A024]] and the switching fix, when the user wants it: a `RELEASES.md`
-   section, the README version, the tag.
+0. **[[D006]] stage 1** (records between own devices, through a file),
+   when the user says so.
 1. **NIP-65 relay lists** ([[D005]] Open): each key publishes its own
    relays; readers fetch a key's events from them. Removes the shared
    default list as a dependency.
@@ -47,8 +46,8 @@
 
 ## Waiting on others
 
-- the user: [[D006]] (own devices share records over cindertunnel) is
-  written, not started; its Open section has the license question.
+- the user: push `main` and v0.1.13, then release through
+  hearth-cinderapps.
 - hearth-cinderapps: two hearth claims wait as `.claim-pending`;
   `release.sh finish` can now send them (installed persona is v0.1.12).
 

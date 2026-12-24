@@ -2,6 +2,22 @@
 
 Newest first. Each release is installed and updated through hearth.
 
+## v0.1.14 — 2026-12-24
+
+- New: "Your devices" in the options menu (⋮). Save this computer's
+  records to a file and read them on your other computers: which claims
+  it signed, your names for keys, and timestamps still waiting. Private
+  keys are never in the file, but it shows which keys belong together,
+  so keep it private.
+- New: a warning about a grant made elsewhere now names the device that
+  says it made it, and asks whether it was you. The warning goes only
+  when you say so on this computer.
+- New: `persona devices` does the same on the command line, and
+  `persona watch` names the device.
+- New: timestamps another computer left waiting are finished here after
+  a day, so they aren't lost with that computer.
+- New: the how-to guide covers using persona on two computers.
+
 ## v0.1.13 — 2026-12-24
 
 - Fixed: switching between keys in the app no longer shows the last

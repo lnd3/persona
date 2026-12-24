@@ -29,10 +29,11 @@
 
 ## Next
 
-0. **[[D006]]:** stage 1 is built ([[A025]]), not released. The user
-   tests it on two computers with a dev release (`release.sh publish
-   persona v0.1.14 --dev`; needs the release notes and tag first). Stage 2 (cindertunnel) when the user
-   says so.
+0. **[[D006]]:** stage 1 ([[A025]]) is in v0.1.14, tagged here
+   2026-12-24. The user pushes it, publishes it on hearth's dev channel
+   (`release.sh publish persona v0.1.14 --dev`) and tests it on two
+   computers; then the public release. Stage 2 (cindertunnel) when the
+   user says so.
 1. **NIP-65 relay lists** ([[D005]] Open): each key publishes its own
    relays; readers fetch a key's events from them. Removes the shared
    default list as a dependency.

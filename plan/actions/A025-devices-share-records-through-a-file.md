@@ -54,4 +54,4 @@ network. The user started it 2026-12-24.
 theft, and what an import refuses; four deliberate breaks of those rules
 were each caught. The page checked in Chromium. An export of a copy of
 this machine's records (78 events, 7 keys, 2 waiting proofs) is 18 KB
-and imports. Not released.
+and imports. In v0.1.14.

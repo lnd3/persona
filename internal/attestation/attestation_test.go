@@ -83,7 +83,7 @@ func TestPublishAndFetchRoundTrip(t *testing.T) {
 		t.Skip("skipping network round trip in -short mode")
 	}
 
-	const relayURL = "wss://relay.damus.io"
+	const relayURL = "wss://relay.primal.net"
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

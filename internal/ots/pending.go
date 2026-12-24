@@ -66,7 +66,9 @@ type Upgraded struct {
 // UpgradeDir finishes the pending proofs in dir. A complete one is
 // published as a NIP-03 event signed with a throwaway key (the proof
 // verifies itself, so nothing links it to the owner) and moved to
-// done/. each bounds the work on one proof.
+// done/. each bounds asking the calendars about one proof, and then
+// publishing it, separately: a slow calendar doesn't use up the time
+// the relays get.
 func UpgradeDir(ctx context.Context, dir string, each time.Duration, publish func(context.Context, *nostr.Event) error) ([]Upgraded, error) {
 	files, _ := filepath.Glob(filepath.Join(dir, "*.ots"))
 	var out []Upgraded
@@ -79,16 +81,15 @@ func UpgradeDir(ctx context.Context, dir string, each time.Duration, publish fun
 		if err != nil {
 			return out, err
 		}
-		c, cancel := context.WithTimeout(ctx, each)
-		u := upgradeOne(c, dir, id, data, publish)
-		cancel()
-		out = append(out, u)
+		out = append(out, upgradeOne(ctx, dir, id, data, each, publish))
 	}
 	return out, nil
 }
 
-func upgradeOne(ctx context.Context, dir, id string, data []byte, publish func(context.Context, *nostr.Event) error) Upgraded {
-	up, complete, err := Upgrade(ctx, data)
+func upgradeOne(ctx context.Context, dir, id string, data []byte, each time.Duration, publish func(context.Context, *nostr.Event) error) Upgraded {
+	c, cancel := context.WithTimeout(ctx, each)
+	up, complete, err := Upgrade(c, data)
+	cancel()
 	if err != nil || !complete {
 		return Upgraded{ID: id, Err: err}
 	}
@@ -100,7 +101,9 @@ func upgradeOne(ctx context.Context, dir, id string, data []byte, publish func(c
 	if err := evt.Sign(nostr.GeneratePrivateKey()); err != nil {
 		return Upgraded{ID: id, Err: err}
 	}
-	if err := publish(ctx, evt); err != nil {
+	c, cancel = context.WithTimeout(ctx, each)
+	defer cancel()
+	if err := publish(c, evt); err != nil {
 		return Upgraded{ID: id, Err: err}
 	}
 	done := filepath.Join(dir, "done")

@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -102,29 +103,56 @@ func Stamp(ctx context.Context, eventID string, calendars []string) ([]byte, err
 	return guard(func() ([]byte, error) { return f.SerializeToFile(), nil })
 }
 
-// Upgrade asks each pending calendar for its finished path to a
-// Bitcoin block. It returns the (possibly unchanged) file and whether
-// it now holds at least one Bitcoin attestation. A calendar that
-// hasn't finished yet isn't an error: confirmation takes hours.
+// Upgrade asks each pending calendar, all at once, for its finished
+// path to a Bitcoin block. It returns the (possibly unchanged) file and
+// whether it now holds at least one Bitcoin attestation. A calendar
+// that hasn't finished yet isn't an error: confirmation takes hours.
+// But when the proof isn't complete and a calendar couldn't be asked,
+// the error says so: that calendar may well have finished.
 func Upgrade(ctx context.Context, data []byte) ([]byte, bool, error) {
 	f, err := Parse(data)
 	if err != nil {
 		return nil, false, err
 	}
 	pending := f.GetPendingSequences()
-	var upgraded []ots.Sequence
-	for _, seq := range pending {
-		up, err := guard(func() (ots.Sequence, error) { return ots.UpgradeSequence(ctx, seq, f.Digest) })
-		if err == nil && up.GetAttestation().BitcoinBlockHeight > 0 {
-			upgraded = append(upgraded, up)
+	seqs := make([]ots.Sequence, len(pending))
+	errs := make([]error, len(pending))
+	var wg sync.WaitGroup
+	for i, seq := range pending {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			seqs[i], errs[i] = guard(func() (ots.Sequence, error) { return ots.UpgradeSequence(ctx, seq, f.Digest) })
+		}()
+	}
+	wg.Wait()
+	var failed []error
+	for i, up := range seqs {
+		switch {
+		case errs[i] == nil && up.GetAttestation().BitcoinBlockHeight > 0:
+			f.Sequences = append(f.Sequences, up)
+		case errs[i] != nil && !notYet(errs[i]):
+			failed = append(failed, errs[i])
 		}
 	}
-	f.Sequences = append(f.Sequences, upgraded...)
 	out, err := guard(func() ([]byte, error) { return f.SerializeToFile(), nil })
 	if err != nil {
 		return nil, false, err
 	}
-	return out, len(f.GetBitcoinAttestedSequences()) > 0, nil
+	if len(f.GetBitcoinAttestedSequences()) > 0 {
+		return out, true, nil
+	}
+	if len(failed) > 0 {
+		return out, false, fmt.Errorf("ots: %d of %d calendars couldn't be asked: %w", len(failed), len(pending), errors.Join(failed...))
+	}
+	return out, false, nil
+}
+
+// notYet reports whether a calendar's error only means it's still
+// waiting for a Bitcoin block: it answers 404 until then. The library
+// gives the status only in the error's text.
+func notYet(err error) bool {
+	return strings.HasSuffix(err.Error(), "returned 404")
 }
 
 // NIP03Event builds an unsigned kind 1040 event carrying a proof for

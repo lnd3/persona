@@ -559,6 +559,8 @@ func (a *app) cmdOTS(args []string) error {
 // otsUpgrade finishes pending timestamps and publishes each complete
 // one as a NIP-03 event. The proof verifies itself, so it's signed with
 // a throwaway key: no passphrase, and nothing links it to the user.
+// Still waiting for a block is not an error; a proof that couldn't be
+// checked or published is, so a script can tell the two apart.
 func (a *app) otsUpgrade(c *common, timeout time.Duration) error {
 	dir, err := a.otsDir(c)
 	if err != nil {
@@ -572,24 +574,27 @@ func (a *app) otsUpgrade(c *common, timeout time.Duration) error {
 	res, err := ots.UpgradeDir(context.Background(), dir, timeout, func(ctx context.Context, evt *nostr.Event) error {
 		return a.publish(c, evt, timeout)
 	})
-	pending := 0
+	waiting, failed := 0, 0
 	for _, u := range res {
 		switch {
 		case u.Complete:
 			fmt.Fprintf(a.stderr, "  %s…: complete, proof published\n", u.ID[:12])
 		case u.Err != nil:
-			fmt.Fprintf(a.stderr, "  %s…: %v\n", u.ID[:12], u.Err)
-			pending++
+			fmt.Fprintf(a.stderr, "  %s…: failed: %v\n", u.ID[:12], u.Err)
+			failed++
 		default:
 			fmt.Fprintf(a.stderr, "  %s…: not in a Bitcoin block yet\n", u.ID[:12])
-			pending++
+			waiting++
 		}
 	}
 	if err != nil {
 		return err
 	}
-	if pending > 0 {
-		fmt.Fprintf(a.stderr, "%d still pending; run again later\n", pending)
+	if waiting > 0 {
+		fmt.Fprintf(a.stderr, "%d still pending; run again later\n", waiting)
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d timestamp(s) couldn't be checked or published; run 'persona ots upgrade' again", failed)
 	}
 	return nil
 }

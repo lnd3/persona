@@ -2,6 +2,16 @@
 
 Newest first. Each release is installed and updated through hearth.
 
+## v0.1.17 — 2026-12-26
+
+- Fixed: "Your devices" said another computer had this one's latest
+  records when only cindertunnel there had received them. Now persona
+  on that computer confirms it read them. Until it does, the app says
+  so and what to check. Both computers need this version for that.
+- Fixed: if the other computer doesn't take the records, you see why.
+- Changed: "Share now" sends everything again and asks your other
+  computers for theirs, so records you removed on one side come back.
+
 ## v0.1.16 — 2026-12-26
 
 - New: a new computer can have its own key and ask the computer that

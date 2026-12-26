@@ -71,4 +71,5 @@ to be found on that computer). Changed: persona confirms what it read
 with a receipt (`Records.receipt`, `persona_got`; older personas skip
 the first and are never sent the second), and until then the app says
 it isn't confirmed. "Share now" sends everything again and asks for the
-others' records, so ones removed on either side come back. Not released.
+others' records, so ones removed on either side come back. In v0.1.17,
+tagged for the dev channel.

@@ -118,6 +118,9 @@ type Records struct {
 	// user declined on it (request.go). Older personas skip both.
 	Requests []Request `json:"requests,omitempty"`
 	Declined []string  `json:"declined,omitempty"`
+	// Receipt asks the persona that reads this to confirm it (share.go);
+	// never set in a file.
+	Receipt bool `json:"receipt,omitempty"`
 }
 
 // Known is what's stored about another device.

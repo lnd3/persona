@@ -32,9 +32,12 @@
 0. **[[D006]]:** all three stages are built. Stage 1 ([[A025]]) is in
    v0.1.14; stage 2 ([[A026]]) in v0.1.15, pushed 2026-12-26;
    stage 3 ([[A027]], a new
-   device's own key and grant in one step) in v0.1.16, tagged
-   2026-12-26, not pushed yet.
-   Left: the user's test on two computers, with a cindertunnel license.
+   device's own key and grant in one step) in v0.1.16, pushed
+   2026-12-26.
+   Left: the user's test on two computers. It began 2026-12-26 and found
+   that "has the latest records" was said without persona there having
+   read them: fixed ([[A026]] log), not committed. Open: why persona on
+   the second computer isn't answering.
 1. **NIP-65 relay lists** ([[D005]] Open): each key publishes its own
    relays; readers fetch a key's events from them. Removes the shared
    default list as a dependency.

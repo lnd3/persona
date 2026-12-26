@@ -188,7 +188,12 @@ cindertunnel, under Apps, each time. Or:
     persona devices share                # share now, and say how it goes
 
 The app shares every minute while it runs, and a computer that's off
-gets the records when it's back. To keep a key out of it, and out of
+gets the records when it's back. "Has this device's latest records"
+means persona there confirmed it. "Hasn't confirmed" means they reached
+cindertunnel on that computer but not persona: open persona there, look
+under "Your devices" that sharing is on, and see that it's up to date.
+"Share now" sends everything again and asks the others for theirs, also
+when you removed the records on one side. To keep a key out of it, and out of
 the file, untick it there or run `persona devices leave-out LABEL`.
 Only one persona can use a cindertunnel: two on the same computer (in
 Windows and in WSL, say) would take each other's records.

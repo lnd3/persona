@@ -449,3 +449,138 @@ func TestSharerChecksTheChain(t *testing.T) {
 		t.Fatal("shared with a friend the chain doesn't name")
 	}
 }
+
+func stateOf(s *Sharer, name string) string {
+	for _, p := range s.Status().Peers {
+		if p.Name == name {
+			return p.State
+		}
+	}
+	return "not listed"
+}
+
+// Records that only reached the other computer's cindertunnel aren't
+// said to be there: persona has to confirm it read them.
+func TestSharerWaitsForPersonaToConfirm(t *testing.T) {
+	c := &clock{now}
+	_, pcs := tunneltest.New(t, c.now, "Desktop", "Laptop")
+	pcs[0].Licensed = true
+	desk, lap := sharer(t, pcs[0], c), sharer(t, pcs[1], c)
+	on(t, desk, true) // the laptop's cindertunnel runs, its persona doesn't
+	round(t, desk)
+	if got := stateOf(desk, "Laptop"); got != "is reading your latest records" {
+		t.Fatalf("at first: %q", got)
+	}
+	c.at = c.at.Add(readWait)
+	round(t, desk)
+	if got := stateOf(desk, "Laptop"); !strings.Contains(got, "hasn't confirmed") {
+		t.Fatalf("nobody read them: %q", got)
+	}
+	n := pcs[0].SentItems()
+	round(t, desk)
+	if pcs[0].SentItems() != n {
+		t.Fatal("sent again each round while unconfirmed")
+	}
+	on(t, lap, false)
+	round(t, desk, lap, desk, lap, desk)
+	for s, name := range map[*Sharer]string{desk: "Laptop", lap: "Desktop"} {
+		if got := stateOf(s, name); got != "has this device's latest records" {
+			t.Fatalf("%s: %q", name, got)
+		}
+	}
+}
+
+func TestSharerSaysWhenRefused(t *testing.T) {
+	c := &clock{now}
+	_, pcs := tunneltest.New(t, c.now, "Desktop", "Laptop")
+	pcs[0].Licensed = true
+	desk, lap := sharer(t, pcs[0], c), sharer(t, pcs[1], c)
+	self, err := desk.Store.Self()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := write(lap.Store.path("self.json"), self); err != nil { // a copied persona folder
+		t.Fatal(err)
+	}
+	on(t, desk, true)
+	on(t, lap, false)
+	round(t, desk, lap, desk, lap, desk)
+	if got := stateOf(desk, "Laptop"); !strings.Contains(got, "didn't take your records") || !strings.Contains(got, "own records") {
+		t.Fatalf("%q", got)
+	}
+}
+
+// Records removed on either side come back with Again ("Share now").
+func TestSharerAgain(t *testing.T) {
+	c := &clock{now}
+	_, pcs := tunneltest.New(t, c.now, "Desktop", "Laptop")
+	pcs[0].Licensed = true
+	desk, lap := sharer(t, pcs[0], c), sharer(t, pcs[1], c)
+	on(t, desk, true)
+	on(t, lap, false)
+	round(t, desk, lap, desk, lap, desk)
+	for s, name := range map[*Sharer]string{desk: "Laptop", lap: "Desktop"} {
+		if _, err := s.Store.Forget(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	desk.Again()
+	round(t, desk, lap, desk, lap, desk)
+	if from(t, desk, "Laptop") == nil || from(t, lap, "Desktop") == nil {
+		t.Fatal("removed records didn't come back")
+	}
+	// Pressed many times for a device that's off: nothing piles up.
+	pcs[1].Set(func(p *tunneltest.PC) { p.Offline = true })
+	for range 5 {
+		desk.Again()
+		round(t, desk)
+	}
+	if _, out := pcs[0].Waiting(); out > 2 {
+		t.Fatalf("%d items queued", out)
+	}
+}
+
+// A receipt that couldn't be sent goes later; an older persona, which
+// doesn't ask for receipts, gets none.
+func TestReceipts(t *testing.T) {
+	c := &clock{now}
+	_, pcs := tunneltest.New(t, c.now, "Desktop", "Laptop")
+	pcs[0].Licensed = true
+	desk, lap := sharer(t, pcs[0], c), sharer(t, pcs[1], c)
+	on(t, desk, true)
+	on(t, lap, false)
+	round(t, desk, lap, desk, lap, desk)
+	if err := ots.MarkSigned(dirOf(desk), id("e")); err != nil {
+		t.Fatal(err)
+	}
+	round(t, desk)
+	// The hosting stops, so the laptop can read but not answer.
+	hosted := tunnel.Client{URL: desk.URL}
+	x, _ := desk.Store.sharing()
+	hosted.Token = x.Token
+	if err := hosted.Unhost(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	owed := func() (n int) {
+		x, _ := lap.Store.sharing()
+		for _, p := range x.Peers {
+			n += len(p.Owed)
+		}
+		return n
+	}
+	if err := lap.Round(context.Background()); err == nil || owed() != 1 {
+		t.Fatalf("%v; owes %d receipts", err, owed())
+	}
+	round(t, desk, lap, desk)
+	if got := stateOf(desk, "Laptop"); got != "has this device's latest records" || owed() != 0 {
+		t.Fatalf("%q, owes %d", got, owed())
+	}
+	n := pcs[0].SentItems()
+	old := Records{Version: Version, Device: Device{ID: strings.Repeat("ab", 16), Name: "Old"}, Made: now}
+	raw, _ := json.Marshal(old)
+	pcs[1].Put(pcs[0], raw)
+	round(t, desk)
+	if from(t, desk, "Old") == nil || pcs[0].SentItems() != n {
+		t.Fatal("an older persona's records weren't taken, or were answered")
+	}
+}

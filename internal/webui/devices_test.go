@@ -187,6 +187,12 @@ func TestShareOverHTTP(t *testing.T) {
 	if len(f) != 1 || f[0].Device != "laptop" || f[0].Answer != "" {
 		t.Fatalf("the warning: %+v", f)
 	}
+	// "Share now" sends again what the laptop's cindertunnel took.
+	n := pcs[0].SentItems()
+	e.post("/api/devices/share", `{"do":"now"}`, 200)
+	if err := e.s.sharer.Round(context.Background()); err != nil || pcs[0].SentItems() != n+2 {
+		t.Fatalf("%v; sent %d items, want records and an ask", err, pcs[0].SentItems()-n)
+	}
 	e.post("/api/devices/leave-out", `{"label":"nobody"}`, 400)
 	e.post("/api/devices/leave-out", `{"label":"main","shared":"no"}`, 200)
 	if w := e.do(http.MethodGet, "/api/devices/export", "", nil); strings.Contains(w.Body.String(), me.PublicKey) {

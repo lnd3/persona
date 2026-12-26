@@ -11,6 +11,9 @@ package devices
 // cut into items that each stand alone as a Records: they're small, a
 // merge only adds, and a lost item is made up for by the next change.
 // Nothing more is queued for a device that hasn't fetched the last ones.
+// cindertunnel's "delivered" only means the other computer's cindertunnel
+// holds an item, so the persona there answers with a receipt; until then
+// nobody is said to have the records.
 //
 // cindertunnel carries the items and says which device each came from.
 // Whether that device is one of the owner's is checked here, from the
@@ -30,6 +33,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lnd3/persona/internal/keyring"
@@ -44,6 +48,9 @@ const (
 	// strangerWait is how long an item from an unknown friend stays: it
 	// may be a new device this one hasn't heard of yet.
 	strangerWait = time.Hour
+	// readWait is how long the persona there may take to confirm before
+	// the user is told to look: it reads every minute.
+	readWait = 3 * time.Minute
 	// askWait is how long the user has to answer in cindertunnel.
 	askWait = 10 * time.Minute
 	// reads goes up when this persona reads more of the records than the
@@ -55,6 +62,14 @@ const (
 // turns sharing on, or reads a newer record format than before.
 type ask struct {
 	Ask int `json:"persona_ask"` // reads, above; any number is answered
+}
+
+// receipt says which items of records persona read, and why it didn't
+// take them if it didn't. It goes only to a device whose records ask for
+// it (Records.Receipt): older personas don't know it.
+type receipt struct {
+	Got     []string `json:"persona_got"`
+	Problem string   `json:"problem,omitempty"`
 }
 
 // sharing is share.json. Token lets whoever reads it use persona's
@@ -76,6 +91,30 @@ type peer struct {
 	Delivered bool      `json:"delivered,omitempty"`
 	Asked     int       `json:"asked,omitempty"` // the version asked for its records with
 	AskItem   string    `json:"ask_item,omitempty"`
+	Read      []string  `json:"read,omitempty"`    // of Items, those persona there confirmed
+	Refused   string    `json:"refused,omitempty"` // why it didn't take them
+	Owed      []string  `json:"owed,omitempty"`    // its items to confirm
+	OwedWhy   string    `json:"owed_why,omitempty"`
+}
+
+// resend has everything sent again.
+func (p *peer) resend() {
+	p.Hash, p.Items, p.Sent, p.Delivered, p.Read, p.Refused = "", nil, time.Time{}, false, nil, ""
+}
+
+// state says how far the records sent last got, once cindertunnel
+// delivered them.
+func (p *peer) state(now time.Time) string {
+	switch {
+	case p.Refused != "":
+		return "didn't take your records: " + p.Refused
+	case !slices.ContainsFunc(p.Items, func(id string) bool { return !slices.Contains(p.Read, id) }):
+		return "has this device's latest records"
+	case now.Sub(p.Sent) < readWait:
+		return "is reading your latest records"
+	}
+	return "hasn't confirmed your latest records. They reached cindertunnel there, but maybe not persona: " +
+		"check that persona runs there, is up to date, and has sharing on under Your devices"
 }
 
 func (s Store) sharing() (sharing, error) {
@@ -142,6 +181,7 @@ type Sharer struct {
 	// OnImport is called after a round took in records.
 	OnImport func()
 
+	again  atomic.Bool
 	round  sync.Mutex // one round, or one change of the switch, at a time
 	mu     sync.Mutex // the rest
 	cancel context.CancelFunc
@@ -279,6 +319,10 @@ func (s *Sharer) TurnOff(ctx context.Context) error {
 	return s.Store.changeSharing(func(x *sharing) { x.On, x.Group, x.Peers = false, "", nil })
 }
 
+// Again has the next round send everything again, and ask the others for
+// all of theirs: records may have been removed on either side.
+func (s *Sharer) Again() { s.again.Store(true) }
+
 // Round receives and sends once. It does nothing while sharing is off.
 func (s *Sharer) Round(ctx context.Context) error {
 	s.round.Lock()
@@ -322,17 +366,26 @@ func (s *Sharer) run(ctx context.Context, x sharing) error {
 			return err
 		}
 	}
+	if s.again.Swap(false) {
+		for _, p := range x.Peers {
+			p.Hash, p.Asked = "", 0 // what is still queued isn't sent twice
+		}
+	}
+	keep := func() error {
+		return s.Store.changeSharing(func(y *sharing) {
+			if y.On && y.Token == x.Token { // not turned off by another process meanwhile
+				y.Group, y.Peers = x.Group, x.Peers
+			}
+		})
+	}
 	// Reading first: a device that asks is answered in the same round.
 	problems, withheld, err := s.receive(ctx, c, d, &x)
 	if err != nil {
+		_ = keep() // what was read is gone from cindertunnel
 		return err
 	}
 	states, sendErr := s.send(ctx, c, d, &x)
-	if err := s.Store.changeSharing(func(y *sharing) {
-		if y.On && y.Token == x.Token { // not turned off by another process meanwhile
-			y.Group, y.Peers = x.Group, x.Peers
-		}
-	}); err != nil {
+	if err := keep(); err != nil {
 		return err
 	}
 	var peers []PeerStatus
@@ -410,14 +463,27 @@ func (s *Sharer) receive(ctx context.Context, c tunnel.Client, d tunnel.Devices,
 		for _, it := range items {
 			from := d.Device[it.From]
 			var a ask
+			var got receipt
+			p := x.Peers[from]
+			if p == nil && from != "" {
+				p = &peer{}
+				x.Peers[from] = p
+			}
 			switch {
 			case from == "":
 				if s.Now().Sub(it.ReceivedAt) < strangerWait {
 					continue
 				}
 			case json.Unmarshal(it.Data, &a) == nil && a.Ask > 0:
-				if p := x.Peers[from]; p != nil {
-					p.Hash, p.Items, p.Sent, p.Delivered = "", nil, time.Time{}, false
+				p.resend()
+			case json.Unmarshal(it.Data, &got) == nil && len(got.Got) > 0:
+				for _, id := range got.Got {
+					if slices.Contains(p.Items, id) && !slices.Contains(p.Read, id) {
+						p.Read = append(p.Read, id)
+						if got.Problem != "" {
+							p.Refused = tunnel.Clean(got.Problem)
+						}
+					}
 				}
 			default:
 				_, err := s.Store.ImportFrom(bytes.NewReader(it.Data), s.Now(), from, d.Group.Members[from])
@@ -428,6 +494,13 @@ func (s *Sharer) receive(ctx context.Context, c tunnel.Client, d tunnel.Devices,
 					return problems, held, err // this computer's fault: keep the item
 				} else {
 					took = true
+				}
+				var want struct{ Receipt bool }
+				if json.Unmarshal(it.Data, &want) == nil && want.Receipt {
+					p.Owed = append(p.Owed, it.ID)
+					if no != "" {
+						p.OwedWhy = string(no)
+					}
 				}
 			}
 			done = append(done, it.ID)
@@ -453,6 +526,7 @@ func (s *Sharer) send(ctx context.Context, c tunnel.Client, d tunnel.Devices, x 
 	if err != nil {
 		return states, err
 	}
+	rec.Receipt = true
 	items, hash, err := split(rec)
 	if err != nil {
 		return states, err
@@ -483,7 +557,14 @@ func (s *Sharer) send(ctx context.Context, c tunnel.Client, d tunnel.Devices, x 
 		if out[p.AskItem].State == tunnel.Delivered {
 			p.AskItem = "" // cindertunnel forgets it after a week; it did arrive
 		}
-		if p.Asked != reads || (p.AskItem != "" && lost(out, p.AskItem, friend) && s.Now().Sub(p.Sent) >= retryAfter) {
+		if len(p.Owed) > 0 {
+			raw, _ := json.Marshal(receipt{p.Owed, p.OwedWhy})
+			if _, err := c.Send(ctx, friend, raw); err != nil {
+				return states, sendProblem(err)
+			}
+			p.Owed, p.OwedWhy = nil, ""
+		}
+		if (p.Asked != reads && (p.AskItem == "" || out[p.AskItem].State != tunnel.Queued)) || (p.AskItem != "" && lost(out, p.AskItem, friend) && s.Now().Sub(p.Sent) >= retryAfter) {
 			raw, _ := json.Marshal(ask{reads})
 			if p.AskItem, err = c.Send(ctx, friend, raw); err != nil {
 				return states, sendProblem(err)
@@ -505,7 +586,7 @@ func (s *Sharer) send(ctx context.Context, c tunnel.Client, d tunnel.Devices, x 
 		if len(p.Items) > 0 && !failed {
 			p.Delivered = true
 			if p.Hash == hash {
-				states[dev] = "has this device's latest records"
+				states[dev] = p.state(s.Now())
 				continue
 			}
 		}
@@ -516,7 +597,8 @@ func (s *Sharer) send(ctx context.Context, c tunnel.Client, d tunnel.Devices, x 
 			}
 			continue
 		}
-		p.Hash, p.Items, p.Sent, p.Delivered = hash, nil, s.Now().UTC(), false
+		p.resend()
+		p.Hash, p.Sent = hash, s.Now().UTC()
 		for _, raw := range items {
 			id, err := c.Send(ctx, friend, raw)
 			if err != nil {

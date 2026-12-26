@@ -203,6 +203,7 @@ func (s *Server) handleShare(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "now":
+		s.sharer.Again()
 		s.wakeShare()
 	default:
 		fail(w, http.StatusBadRequest, "bad request")

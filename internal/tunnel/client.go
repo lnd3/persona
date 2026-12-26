@@ -133,7 +133,7 @@ func (c Client) do(ctx context.Context, method, path string, in, out any) error 
 			Detail string `json:"detail"`
 		}
 		_ = json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&a)
-		return &APIError{res.StatusCode, clean(a.Detail)}
+		return &APIError{res.StatusCode, Clean(a.Detail)}
 	}
 	// 50 items of 256 KiB in base64 is the largest answer.
 	if err := json.NewDecoder(io.LimitReader(res.Body, 24<<20)).Decode(out); err != nil {
@@ -142,8 +142,8 @@ func (c Client) do(ctx context.Context, method, path string, in, out any) error 
 	return nil
 }
 
-// clean keeps an answer's text to one short printable line.
-func clean(s string) string {
+// Clean keeps an answer's text to one short printable line.
+func Clean(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if r < 0x20 || r == 0x7f {
 			return ' '
@@ -363,7 +363,7 @@ func (c Client) Outgoing(ctx context.Context) (map[string]Sent, error) {
 	err := c.do(ctx, http.MethodGet, channelPath+"outgoing", nil, &a)
 	out := map[string]Sent{}
 	for _, s := range a.Outgoing {
-		s.Error = clean(s.Error)
+		s.Error = Clean(s.Error)
 		out[s.ID] = s
 	}
 	return out, err

@@ -63,3 +63,12 @@ stand-in. The page checked in Chromium. Breaking seven safety rules in
 turn was caught each time, one only after adding a test for it.
 
 2026-12-26 — Committed; in v0.1.15, tagged for the dev channel.
+
+2026-12-26 — First use on real computers (v0.1.16): the app said the
+other device "has this device's latest records" when only cindertunnel
+there had them; its persona hadn't answered two requests (why is still
+to be found on that computer). Changed: persona confirms what it read
+with a receipt (`Records.receipt`, `persona_got`; older personas skip
+the first and are never sent the second), and until then the app says
+it isn't confirmed. "Share now" sends everything again and asks for the
+others' records, so ones removed on either side come back. Not released.

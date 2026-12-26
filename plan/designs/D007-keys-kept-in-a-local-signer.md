@@ -130,7 +130,7 @@ machines with no vault. The signer is for identities a person uses.
 
 ## Open
 
-1. **Naming the device in the watch.** Suggested: the signer keeps, per
+1. **Naming the device in the watch.** Approved by the user 2026-12-26: the signer keeps, per
    device, the ids of events it signed, synced with the vault, and
    persona may read them. [[D006]]'s rule stands: that names the device,
    and only the user's answer clears the warning.
@@ -157,3 +157,9 @@ Each waits for the user's go-ahead.
 found it isn't what they meant. Design only. Read against notevault's
 D007 (a draft from 2026-12-07, waiting on the user) and its app access
 code; nothing tried yet.
+
+2026-12-26 — notevault has started (its A019) and accepted the HTTP
+interface and batches of up to three events. The user approved Open 1.
+Sent through notevault's I005, with the exact claim types that must ask
+every time: its D007 named `delegation` and `revocation`, which
+persona's events don't use, so they would have been allowed for an hour.

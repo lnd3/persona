@@ -77,6 +77,9 @@ func writeField(h interface{ Write([]byte) (int, error) }, s string) {
 // already cleared Aperture's L402 check (see server.go) — no payment
 // logic lives here at all.
 func SignReceipt(gateway identity.Persona, hash [32]byte) (Receipt, error) {
+	if gateway.PrivateKey == "" {
+		return Receipt{}, identity.ErrNoPrivateKey
+	}
 	skBytes, err := hex.DecodeString(gateway.PrivateKey)
 	if err != nil {
 		return Receipt{}, fmt.Errorf("payment: invalid gateway private key: %w", err)

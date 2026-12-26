@@ -14,6 +14,8 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 	"github.com/nbd-wtf/go-nostr/nip44"
 	"github.com/nbd-wtf/go-nostr/nip46"
+
+	"github.com/lnd3/persona/internal/identity"
 )
 
 type fakeKeys struct {
@@ -21,17 +23,21 @@ type fakeKeys struct {
 	pub    map[string]string
 	sec    map[string]string
 	locked map[string]bool
+	signer identity.Signer // the key is kept outside the app
 }
 
 func (k *fakeKeys) Public(l string) (string, bool) { p, ok := k.pub[l]; return p, ok }
-func (k *fakeKeys) Secret(l string) (string, bool) {
+func (k *fakeKeys) Key(_ context.Context, l string) (identity.Persona, bool) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.locked[l] {
-		return "", false
+	if k.signer != nil {
+		return identity.Persona{PublicKey: k.pub[l], Signer: k.signer}, !k.locked[l]
 	}
-	s, ok := k.sec[l]
-	return s, ok
+	if k.locked[l] {
+		return identity.Persona{}, false
+	}
+	p, err := identity.FromPrivateKey(k.sec[l])
+	return p, err == nil
 }
 func (k *fakeKeys) lock(l string, v bool) { k.mu.Lock(); k.locked[l] = v; k.mu.Unlock() }
 
@@ -461,5 +467,44 @@ func TestNostrConnect(t *testing.T) {
 	}
 	if _, ok := site.call("get_public_key"); ok {
 		t.Fatal("a removed connection answered")
+	}
+}
+
+type sayNo struct{ asked int }
+
+func (n *sayNo) SignEvents(string, []nostr.Event) ([]nostr.Event, error) {
+	n.asked++
+	return nil, errors.New("refused in the signer")
+}
+
+// A key kept in a signer outside the app signs only if that signer does,
+// and encrypts nothing.
+func TestBunkerKeyOutside(t *testing.T) {
+	e := newEnv(t)
+	c, _ := connectBunker(t, e)
+	no := &sayNo{}
+	e.keys.signer = no
+	e.s.Wait = 5 * time.Second // a request that wrongly asks the user fails soon
+	if r, _ := c.call("nip44_encrypt", e.me, "x"); !strings.Contains(r.Error, "outside persona") || r.Result != "" {
+		t.Fatalf("encrypted: %+v", r)
+	}
+	if r, _ := c.call("nip04_decrypt", e.me, "x"); !strings.Contains(r.Error, "outside persona") {
+		t.Fatalf("decrypted: %+v", r)
+	}
+	done := c.callAsync("sign_event", eventJSON(1, nil))
+	p := e.waiting() // the site is named here; the signer doesn't know it
+	if no.asked != 0 {
+		t.Fatal("the signer was asked before the user answered here")
+	}
+	e.keys.lock("main", true)
+	if err := e.s.Answer(p.ID, Once); !errors.Is(err, ErrLocked) {
+		t.Fatalf("answered while the signer is locked: %v", err)
+	}
+	e.keys.lock("main", false)
+	if err := e.s.Answer(p.ID, Once); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-done; !strings.Contains(r.Error, "refused in the signer") || no.asked != 1 {
+		t.Fatalf("%+v, asked %d", r, no.asked)
 	}
 }

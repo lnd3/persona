@@ -42,6 +42,9 @@ func EncryptShare(owner identity.Persona, guardianPubKey string, share Share) (s
 	if err != nil {
 		return "", fmt.Errorf("recovery: marshal share: %w", err)
 	}
+	if owner.PrivateKey == "" {
+		return "", identity.ErrNoPrivateKey
+	}
 	key, err := nip44.GenerateConversationKey(guardianPubKey, owner.PrivateKey)
 	if err != nil {
 		return "", fmt.Errorf("recovery: derive conversation key: %w", err)
@@ -59,6 +62,9 @@ func EncryptShare(owner identity.Persona, guardianPubKey string, share Share) (s
 // decrypting with the wrong owner pubkey either fails outright or
 // silently produces garbage, per NIP-44's own MAC check.
 func DecryptShare(guardian identity.Persona, ownerPubKey, ciphertext string) (Share, error) {
+	if guardian.PrivateKey == "" {
+		return Share{}, identity.ErrNoPrivateKey
+	}
 	key, err := nip44.GenerateConversationKey(ownerPubKey, guardian.PrivateKey)
 	if err != nil {
 		return Share{}, fmt.Errorf("recovery: derive conversation key: %w", err)
@@ -95,7 +101,7 @@ func BuildShareEvent(owner identity.Persona, guardianPubKey string, share Share)
 		Content:   ciphertext,
 		Tags:      nostr.Tags{{"p", guardianPubKey}},
 	}
-	if err := evt.Sign(owner.PrivateKey); err != nil {
+	if err := owner.Sign(evt); err != nil {
 		return nil, err
 	}
 	return evt, nil

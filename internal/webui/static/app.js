@@ -11,12 +11,39 @@ async function api(path, body) {
     headers: { "Content-Type": "application/json", "X-Persona": "1" },
     body: JSON.stringify(body),
   };
-  const res = await fetch(path, opts);
+  const asks = body !== undefined && asksSigner(path, body);
+  if (asks) signerWaits(1);
+  let res;
+  try { res = await fetch(path, opts); } finally { if (asks) signerWaits(-1); }
   if (res.status === 204) return null;
   let data = null;
   try { data = await res.json(); } catch (_) { /* not JSON */ }
   if (!res.ok) throw new Error((data && data.error) || ("request failed (" + res.status + ")"));
   return data;
+}
+
+// asksSigner tells whether a request has notevault ask the user.
+function asksSigner(path, body) {
+  if (!state) return false;
+  const there = (label) => state.keys.some((k) => k.signer && (k.label === label || k.npub === label));
+  switch (path) {
+    case "/api/publish": return there(state.acting) && !(body.event && body.event.sig);
+    case "/api/grant": return there(state.acting) || there(body.to);
+    case "/api/grant/accept": case "/api/grant/withdraw": return there(state.acting);
+    case "/api/keys/new": return there(body.under);
+    case "/api/signer/keep": return true;
+  }
+  return false;
+}
+
+// signerWaits shows, over any dialog, that the answer is awaited in
+// notevault. A rule there may answer at once, so it takes a moment.
+let signerPending = 0;
+function signerWaits(n) {
+  signerPending += n;
+  const box = $("signer-wait");
+  if (signerPending === 0) { if (box.matches(":popover-open")) box.hidePopover(); return; }
+  setTimeout(() => { if (signerPending > 0 && !box.matches(":popover-open")) box.showPopover(); }, 500);
 }
 
 function showError(msg) {
@@ -59,7 +86,23 @@ function lockState(b) {
   const k = state && state.keys.find((k) => k.label === label);
   const open = !!(k && k.unlocked);
   b.disabled = !open;
-  b.title = open ? "" : "Unlock " + label + " first: it signs this";
+  b.title = open ? "" : k && k.signer ? signerNote(k) : "Unlock " + label + " first: it signs this";
+}
+
+// lockWord is a key's state in a word; signerNote is what to do about a
+// key in notevault that can't sign now.
+function lockWord(k) {
+  return !k.signer ? (k.unlocked ? "unlocked" : "locked")
+    : { ok: "in notevault", locked: "notevault is locked" }[k.signer] || "notevault is away";
+}
+function signerNote(k) {
+  return {
+    locked: "Unlock notevault to sign as " + k.label + ".",
+    stopped: "Start notevault to sign as " + k.label + ".",
+    denied: "notevault doesn't allow persona any more. Connect it again to sign as " + k.label + ".",
+    off: "This key is in notevault. Connect it to sign as " + k.label + ".",
+    gone: "notevault doesn't offer this key any more. Turn on \"Apps may ask to sign with this key\" for it there, or take it off the list here.",
+  }[k.signer] || "";
 }
 
 function applyLocks() {
@@ -113,9 +156,10 @@ function render(st) {
   $("layout").hidden = !st.exists;
   $("acting-chip").hidden = !st.exists;
   $("lock").hidden = !st.any_unlocked;
-  const open = st.keys.filter((k) => k.unlocked).length;
-  $("lockstate").textContent = !st.exists ? "" : !open ? "locked"
-    : st.keys.length === 1 ? "unlocked" : open + " of " + st.keys.length + " keys unlocked";
+  const local = st.keys.filter((k) => !k.signer);
+  const open = local.filter((k) => k.unlocked).length;
+  $("lockstate").textContent = !local.length ? "" : !open ? "locked"
+    : local.length === 1 ? "unlocked" : open + " of " + local.length + " keys unlocked";
 
   // Every place that names the signing key.
   document.querySelectorAll(".who").forEach((w) => { w.textContent = st.acting; });
@@ -123,7 +167,7 @@ function render(st) {
   $("acting-label").textContent = st.acting;
   $("acting-role").textContent = kindOf(st.acting);
   fill($("switch-list"), st.keys.map((k) => {
-    const b = button(k.label + " · " + kindOf(k.label) + (k.unlocked ? "" : " · locked"), () => actAs(k.label), "");
+    const b = button(k.label + " · " + kindOf(k.label) + (k.unlocked ? "" : " · " + lockWord(k)), () => actAs(k.label), "");
     if (k.label === st.acting) b.setAttribute("aria-current", "true");
     const item = li();
     item.append(b);
@@ -133,6 +177,7 @@ function render(st) {
   renderKeyCard(st);
   renderWatch(st);
   renderAsks(st);
+  renderSigner(st);
   renderTree();
   fill($("grant-to-list"), st.keys.filter((k) => k.label !== st.acting).map((k) => {
     const o = el("option");
@@ -156,22 +201,28 @@ function renderKeyCard(st) {
   $("key-label").textContent = st.acting;
   $("key-role").textContent = kindOf(st.acting);
   const lock = $("key-lock");
-  lock.textContent = st.unlocked ? "unlocked" : "locked";
+  const me = st.keys.find((k) => k.label === st.acting) || {};
+  lock.textContent = lockWord(me);
   lock.className = "chip " + (st.unlocked ? "ok" : "mute");
-  $("key-npub").textContent = st.npub ? st.npub + (st.unlocked ? " · key " + st.generation + " since " + st.created.slice(0, 10) : "")
+  $("key-npub").textContent = st.npub ? st.npub + (st.created ? " · key " + st.generation + " since " + st.created.slice(0, 10) : "")
     : "Unlock it once to show its npub.";
   $("give").disabled = !st.unlocked;
-  $("give").title = st.unlocked ? "" : "Unlock " + st.acting + " first";
-  $("unlock-form").hidden = st.unlocked;
+  $("give").title = st.unlocked ? "" : me.signer ? signerNote(me) : "Unlock " + st.acting + " first";
+  $("unlock-form").hidden = st.unlocked || !!me.signer;
+  $("signer-note").hidden = !me.signer || st.unlocked;
+  $("signer-note-text").textContent = me.signer ? signerNote(me) : "";
+  $("signer-note-btn").textContent = me.signer === "gone" ? "Take it off the list" : me.signer === "off" || me.signer === "denied" ? "Connect…" : "Look again";
   $("unlock-note").hidden = st.keys.length < 2;
-  $("idle-box").textContent = st.unlocked
+  $("idle-box").textContent = me.signer ? (st.unlocked
+      ? "Kept in notevault: it asks you there about each signature, unless your rules there say otherwise." : signerNote(me)) : st.unlocked
     ? "Locks itself after " + st.idle_minutes + " minutes without use."
     : "Locked: unlock it to sign as " + st.acting + ".";
 
   $("npub").textContent = st.npub || "unlock once to show its npub";
   $("copy").hidden = !st.npub;
-  $("generation").textContent = st.unlocked ? st.generation + " (since " + st.created.slice(0, 10) + ")" : "—";
-  $("keystore").textContent = st.keystore;
+  $("generation").textContent = st.created ? st.generation + " (since " + st.created.slice(0, 10) + ")" : "—";
+  $("keystore").textContent = me.signer ? "in notevault" : st.keystore;
+  $("backup").hidden = !!me.signer;
   $("relays").textContent = st.relays.join(", ");
   $("publish-btn").textContent = "Sign as " + st.acting + " and publish";
 }
@@ -355,7 +406,7 @@ function nodeRow(k, g, also) {
   if (k.label === state.acting) name.setAttribute("aria-current", "true");
   name.title = "Act as " + k.label;
   row.append(name);
-  let meta = kindOf(k.label) + " · " + (k.unlocked ? "unlocked" : "locked");
+  let meta = kindOf(k.label) + " · " + lockWord(k);
   if (g) {
     meta = g.label || g.capabilities.join(", ");
     const left = daysLeft(g.not_after);
@@ -660,7 +711,7 @@ function openNewKey(under) {
   const none = el("option", "nothing: a key of its own");
   none.value = "";
   fill($("nk-under"), [none, ...state.keys.map((k) => {
-    const o = el("option", k.label + (k.unlocked ? "" : " (locked)"));
+    const o = el("option", k.label + (k.unlocked ? "" : " (" + lockWord(k) + ")"));
     o.value = k.label;
     return o;
   }), ...otherKeys().map((k) => {
@@ -683,11 +734,20 @@ function openNewKey(under) {
 function nkParent() { return $("nk-under").value.startsWith("ask:") ? "" : $("nk-under").value; }
 function nkAsk() { return $("nk-under").value.startsWith("ask:") ? $("nk-under").value.slice(4) : ""; }
 
+// nkSameAs is the key here whose passphrase the new one may share.
+function nkSameAs() {
+  const local = state.keys.filter((k) => !k.signer).map((k) => k.label);
+  return [nkParent(), "main"].find((l) => local.includes(l)) || local[0] || "";
+}
+
 function updateNewKey() {
   const parent = nkParent();
   const asked = nkAsk(), askedName = deviceNames[asked];
   const utility = parent !== "" || asked !== "";
-  const sameAs = parent || "main";
+  const sameAs = nkSameAs();
+  // No key here has a passphrase to share: the new one gets its own.
+  document.querySelector("input[name=nk-pp][value=same]").disabled = !sameAs;
+  if (!sameAs) document.querySelector("input[name=nk-pp][value=own]").checked = true;
   $("newkey-title").textContent = asked ? "New key for " + askedName : utility ? "New key under " + parent : "New identity";
   $("newkey-intro").textContent = asked
     ? "A key of this computer's own that may act for " + askedName + ", so that key isn't copied here. You give the grant " +
@@ -696,7 +756,7 @@ function updateNewKey() {
     ? "A key that may act for " + parent + " for named purposes and a limited time, such as a build machine's key. Making it gives the grant too."
     : "An identity speaks for a person or an organisation: a company, a project, a pseudonym. It can give grants of its own. To put it under another key later, give it a grant.";
   $("nk-caps-step").hidden = !utility;
-  $("nk-same-text").textContent = "The same as " + sameAs + " (one passphrase unlocks both)";
+  $("nk-same-text").textContent = !sameAs ? "Shared with another key here (none has one)" : "The same as " + sameAs + " (one passphrase unlocks both)";
   const own = document.querySelector("input[name=nk-pp]:checked").value === "own";
   $("nk-pass-label").textContent = own ? "Passphrase" : sameAs + "'s passphrase";
   $("nk-pass").autocomplete = own ? "new-password" : "current-password";
@@ -763,7 +823,7 @@ on("newkey-form", "submit", async (ev) => {
   if (own && pass !== $("nk-pass2").value) { showDlgError("The two passphrases differ."); return; }
   const under = nkParent(), ask = nkAsk();
   const body = { label: $("nk-label").value.trim(), passphrase: pass };
-  if (!own) body.same_as = under || "main";
+  if (!own) body.same_as = nkSameAs();
   try {
     if (under) { body.under = under; body.grant = nkCaps.get(); }
     if (ask) { body.ask = ask; body.grant = nkCaps.get(); }
@@ -884,7 +944,7 @@ function renderAsks(st) {
     const item = li();
     item.append(el("strong", q.label), " asks for a grant from " + q.from + ", " + ago(q.made) + ".", wants(q), el("code", q.npub, "wide"),
       el("div", askedText(q, st), q.declined || q.state === "differs" ? "bad" : "muted"));
-    if (q.state === "differs") item.append(button("Look at it", () => actAs(q.label)));
+    if (q.state === "differs" || q.state === "signer") item.append(button("Look at it", () => actAs(q.label)));
     item.append(button("Stop asking", () => askAction("/api/devices/unask", { id: q.id }), "quiet small"));
     return item;
   }));
@@ -893,6 +953,7 @@ function renderAsks(st) {
 
 function askedText(q, st) {
   if (q.state === "locked") return "The grant is given. Unlock " + q.label + " and it's accepted.";
+  if (q.state === "signer") return "The grant is given. Accept it under \"Grants held by " + q.label + "\": notevault then asks you.";
   if (q.state === "differs") return "A grant came, but it isn't what you asked for: " + q.why + ". Look under \"Grants held by " + q.label + "\", and accept it there if you want it.";
   if (q.declined) return q.declined + " says you declined it there.";
   if (q.why) return "Still waiting: " + q.why;
@@ -909,7 +970,9 @@ async function reviewAsk(q) {
   await actAs(q.from);
   if (state.acting !== q.from) return;
   if (!state.unlocked) {
-    showError("Unlock " + q.from + " first: it signs the grant.");
+    const k = state.keys.find((x) => x.label === q.from) || {};
+    showError(k.signer ? signerNote(k) : "Unlock " + q.from + " first: it signs the grant.");
+    if (k.signer) return;
     $("unlock-pass").focus();
     return;
   }
@@ -1337,7 +1400,9 @@ function requestItem(r) {
     if (r.tags && r.tags.length) item.append(el("pre", r.tags.map((t) => JSON.stringify(t)).join("\n"), "muted"));
   }
   if (r.peer) item.append(el("p", "With: " + r.peer, "muted small"));
-  if (!r.unlocked) item.append(el("p", "Unlock " + r.identity + " to approve this.", "muted"));
+  const rk = state.keys.find((k) => k.label === r.identity) || {};
+  if (!r.unlocked) item.append(el("p", rk.signer ? signerNote(rk) : "Unlock " + r.identity + " to approve this.", "muted"));
+  else if (rk.signer) item.append(el("p", "This key is in notevault, which asks you too, unless a rule there answers. It can't name the site.", "muted small"));
   const answer = (decision) => siteAction("/api/sites/answer", { id: r.id, decision });
   const ok = button(r.kind !== undefined ? "Sign once" : "Allow once", () => answer("once"), "");
   ok.disabled = !r.unlocked;
@@ -1433,6 +1498,93 @@ setInterval(refreshTree, 300000);
 // Follow a request more closely, and learn of keys on other devices.
 setInterval(() => { if (state && state.asked.length) refreshState(); }, 5000);
 setInterval(() => { if (state && state.exists && !$("devices-dlg").open) refreshDevices().catch(() => {}); }, 60000);
+
+// ---- Keys kept in notevault (D007) ----
+
+let signerSeen = "";
+
+function renderSigner(st) {
+  const s = st.signer;
+  const now = JSON.stringify([s, st.keys, st.acting]);
+  if (now === signerSeen) return;
+  const before = signerSeen ? JSON.parse(signerSeen)[1].map((k) => k.npub) : null;
+  signerSeen = now;
+  $("signer-status").textContent = s.asking ? "Waiting for you: open notevault on this computer and allow persona."
+    : { off: "Not connected.", ok: "Connected.", locked: "Connected. notevault is locked: unlock it to use its keys.",
+      stopped: "Connected, but notevault doesn't answer: is it running?",
+      denied: "notevault doesn't allow persona any more. Connect again." }[s.state];
+  $("signer-problem").textContent = s.problem || "";
+  $("signer-problem").hidden = !s.problem;
+  const idle = !s.asking && (s.state === "off" || s.state === "denied");
+  $("signer-on").hidden = !idle;
+  $("signer-check").hidden = idle || s.asking;
+  $("signer-off").hidden = s.state === "off" && !s.asking;
+  $("signer-off").textContent = s.asking ? "Cancel" : "Disconnect";
+  $("signer-list-box").hidden = s.state === "off" || s.asking;
+  fill($("signer-keys"), s.keys.length ? s.keys.map((k) => {
+    const item = li();
+    item.append(el("strong", k.name), span(" · here as " + k.label + " · " + short(k.npub), "muted"));
+    if (k.here) item.append(el("div", "persona has its own copy too. To leave it only in notevault: " + k.label + ", More, \"Keep it in notevault\".", "muted small"));
+    return item;
+  }) : [li(s.state === "ok" ? "None yet." : "Not known now.", "muted")]);
+
+  const mine = s.keys.some((k) => k.label === st.acting && k.here);
+  $("keep-go").disabled = !mine || !st.unlocked;
+  $("keep-seen").textContent = mine ? (st.unlocked ? "notevault offers it." : "notevault offers it. Unlock " + st.acting + " here first, so the two can be compared.")
+    : s.state === "ok" ? "notevault doesn't offer it yet." : "Connect notevault first (⋮, \"Keys in notevault\").";
+  $("keep-seen").className = mine ? "ok" : "muted";
+  // Keys that just came have a place in the tree, and grants.
+  if (before && st.keys.some((k) => !before.includes(k.npub))) { refreshTree(); refreshGrants(); }
+}
+
+async function signerAction(what) {
+  try { render(await api("/api/signer", { do: what })); showError(""); } catch (e) { showError(e.message); }
+}
+
+function openSigner() {
+  $("options").open = false;
+  $("signer-dlg").showModal();
+  if (state.signer.state !== "off") signerAction("check");
+}
+on("signer-open", "click", openSigner);
+on("signer-first", "click", openSigner);
+on("signer-close", "click", () => $("signer-dlg").close());
+on("signer-on", "click", () => signerAction("on"));
+on("signer-check", "click", () => signerAction("check"));
+on("signer-off", "click", () => {
+  const n = state.keys.filter((k) => k.signer).length;
+  if (!state.signer.asking && !window.confirm("Disconnect notevault?" + (n ? " Its " + n + " key(s) stay on the list but can't sign until you connect again." : "") +
+    " To take persona's access away for good, revoke it in notevault too.")) return;
+  signerAction("off");
+});
+on("signer-note-btn", "click", async () => {
+  const me = state.keys.find((k) => k.label === state.acting) || {};
+  if (me.signer === "off" || me.signer === "denied") { openSigner(); return; }
+  if (me.signer !== "gone") { signerAction("check"); return; }
+  try { render(await api("/api/signer/forget", { label: me.label })); showError(""); } catch (e) { showError(e.message); }
+});
+
+on("keep-open", "click", () => { $("keep-error").hidden = true; $("keep-dlg").showModal(); if (state.signer.state !== "off") signerAction("check"); });
+on("keep-close", "click", () => $("keep-dlg").close());
+on("keep-export", "click", () => $("export-text").click());
+on("keep-go", "click", async () => {
+  const b = $("keep-go");
+  b.disabled = true;
+  try {
+    render(await api("/api/signer/keep", { label: state.acting }));
+    $("keep-dlg").close();
+    showError("");
+  } catch (e) {
+    $("keep-error").textContent = e.message;
+    $("keep-error").hidden = false;
+    b.disabled = false;
+  }
+});
+
+// Follow it closely while something is awaited there.
+setInterval(() => {
+  if (state && (state.signer.asking || $("signer-dlg").open || $("keep-dlg").open || (state.signer.state !== "off" && state.signer.state !== "ok"))) refreshState();
+}, 3000);
 
 // ---- Your other devices ----
 

@@ -1,7 +1,7 @@
 ---
 id: D007
 title: An identity's key can live in a local signer (notevault first) - optional, over an open interface
-status: IDEA
+status: IN_PROGRESS
 project: P001
 created: 2026-12-26
 updated: 2026-12-26
@@ -163,3 +163,8 @@ interface and batches of up to three events. The user approved Open 1.
 Sent through notevault's I005, with the exact claim types that must ask
 every time: its D007 named `delegation` and `revocation`, which
 persona's events don't use, so they would have been allowed for an hour.
+
+2026-12-26 — notevault's part is built and tagged (v0.3.22). The user
+started persona's: stages 2 and 3 are built in [[A028]], not committed.
+Batches (Open 2) turned out narrower than hoped: a request names one
+key, so a grant and its acceptance by another own key are two questions.

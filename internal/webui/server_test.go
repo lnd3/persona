@@ -226,7 +226,7 @@ func TestCreateUnlockLockIdle(t *testing.T) {
 		t.Fatal("keystore not age-encrypted")
 	}
 	// The private key never appears in any response.
-	sk := e.s.actingKey().Persona.PrivateKey
+	sk := e.s.actingKey(context.Background()).Persona.PrivateKey
 	for _, p := range []string{"/api/state"} {
 		if strings.Contains(e.do(http.MethodGet, p, "", nil).Body.String(), sk) {
 			t.Fatalf("%s leaks the key", p)
@@ -295,7 +295,7 @@ func TestWatchAlertsOncePerNewClaim(t *testing.T) {
 		t.Fatalf("before any key: %+v", st)
 	}
 	e.do(http.MethodPost, "/api/create", `{"passphrase":"correct horse"}`, nil)
-	old := e.s.actingKey().Persona
+	old := e.s.actingKey(context.Background()).Persona
 	next, _ := identity.New()
 	thief, _ := identity.New()
 	_ = watch.SaveKeys(e.s.cfg.Keystore.Path, next.PublicKey) // as after a migration

@@ -10,6 +10,8 @@
 //	<root>/keystore.age            the first identity, labelled "main"
 //	<root>/keys/<label>/keystore.age
 //
+// A key kept in a signer has signer-key.json there instead (insigner.go).
+//
 // A key has no stored kind. Where it sits (an identity at the top, or a
 // key acting for another) comes from the grants it holds, so it can't
 // be stored wrong (superplan's recommendation, 2026-12-11). A key.json
@@ -50,6 +52,9 @@ type Entry struct {
 	Label  string `json:"label"`
 	Path   string `json:"path"`
 	PubKey string `json:"pubkey,omitempty"`
+	// InSigner: the key is kept in a signer outside persona (D007). There
+	// is no keystore at Path, but what belongs to the key is beside it.
+	InSigner bool `json:"in_signer,omitempty"`
 }
 
 // Npub is the entry's npub, or "".
@@ -89,8 +94,8 @@ func (r Ring) Path(label string) string {
 // List returns every key in the ring, "main" first, then by label.
 func (r Ring) List() ([]Entry, error) {
 	var out []Entry
-	if _, err := os.Stat(r.mainPath()); err == nil {
-		out = append(out, r.entry(Main))
+	if e, ok := At(Main, r.mainPath()); ok {
+		out = append(out, e)
 	}
 	dirs, err := os.ReadDir(filepath.Join(r.Root, "keys"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -101,18 +106,17 @@ func (r Ring) List() ([]Entry, error) {
 		if !d.IsDir() || !ValidLabel(d.Name()) || d.Name() == Main {
 			continue
 		}
-		if _, err := os.Stat(r.Path(d.Name())); err != nil {
-			continue
+		if e, ok := At(d.Name(), r.Path(d.Name())); ok {
+			rest = append(rest, e)
 		}
-		rest = append(rest, r.entry(d.Name()))
 	}
 	sort.Slice(rest, func(i, j int) bool { return rest[i].Label < rest[j].Label })
 	return append(out, rest...), nil
 }
 
 func (r Ring) entry(label string) Entry {
-	p := r.Path(label)
-	return Entry{Label: label, Path: p, PubKey: watch.Current(p)}
+	e, _ := At(label, r.Path(label))
+	return e
 }
 
 // ErrNoKey means Find matched nothing.

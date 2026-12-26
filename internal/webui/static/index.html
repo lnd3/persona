@@ -29,6 +29,7 @@
     <summary aria-label="Options" title="Options">⋮</summary>
     <ul class="menu">
       <li><button id="devices-open" type="button">Your devices</button></li>
+      <li><button id="signer-open" type="button">Keys in notevault</button></li>
       <li><button id="about-open" type="button">About persona</button></li>
     </ul>
   </details>
@@ -73,7 +74,9 @@
     <p>Your key is made here, on this device, and stored encrypted under the
       passphrase you choose. Nobody can reset it for you: keep the passphrase
       somewhere safe. To bring a key you exported as text,
-      <button id="import-first" type="button" class="small quiet">Import from text</button>.</p>
+      <button id="import-first" type="button" class="small quiet">Import from text</button>.
+      If your identities are in notevault on this computer,
+      <button id="signer-first" type="button" class="small quiet">Use keys in notevault</button>.</p>
     <form id="create-form" class="fields">
       <label>Passphrase <input type="password" id="create-pass" autocomplete="new-password" minlength="8" required></label>
       <label>Again <input type="password" id="create-pass2" autocomplete="new-password" minlength="8" required></label>
@@ -121,6 +124,10 @@
           <button type="submit">Unlock</button>
           <span id="unlock-note" class="muted small">A passphrase opens every key that uses it.</span>
         </form>
+        <div id="signer-note" class="ask-note row" hidden>
+          <span id="signer-note-text"></span>
+          <button id="signer-note-btn" type="button" class="small"></button>
+        </div>
         <div class="boxes">
           <div id="watch-box" class="box"></div>
           <div id="idle-box" class="box quiet-box"></div>
@@ -132,13 +139,18 @@
         <dl>
           <dt>npub</dt><dd><code id="npub" class="wrap"></code> <button id="copy" type="button" class="small quiet">Copy</button></dd>
           <dt>Generation</dt><dd id="generation">—</dd>
-          <dt>Keystore</dt><dd><code id="keystore" class="wrap"></code></dd>
+          <dt>Kept</dt><dd><code id="keystore" class="wrap"></code></dd>
         </dl>
+        <div id="backup">
         <h3>Backup</h3>
         <p class="muted small">Copy this key as text into a vault (notevault, a password manager).
           The text is encrypted under a passphrase; it never holds the bare key. "Import" in this
           app, or <code>persona keys import -</code> on a build machine, takes it back.</p>
         <button id="export-text" type="button" class="small">Export as text</button>
+        <h3>Keep it in notevault instead</h3>
+        <p class="muted small">Then it's on every computer your vault is on, and persona asks notevault to sign with it.</p>
+        <button id="keep-open" type="button" class="small">Keep it in notevault…</button>
+        </div>
 
         <h3>Revocation watch</h3>
         <p id="watch-status" class="muted"></p>
@@ -406,6 +418,51 @@
   <ul id="device-list"></ul>
   <div class="dlg-actions"><button id="devices-close" type="button" class="quiet">Close</button></div>
 </dialog>
+
+<dialog id="signer-dlg" aria-labelledby="signer-title">
+  <h1 id="signer-title">Keys in notevault</h1>
+  <p class="muted">notevault can hold your identities' keys. Its vault syncs between your computers, so the same
+    identities show in persona on each of them. persona never gets those keys: it asks notevault to sign, and you
+    answer there. persona works fully without it.</p>
+  <p id="signer-status" role="status"></p>
+  <p id="signer-problem" class="bad" role="alert" hidden></p>
+  <div class="actions">
+    <button id="signer-on" type="button">Connect</button>
+    <button id="signer-check" type="button">Look again</button>
+    <button id="signer-off" type="button" class="quiet">Disconnect</button>
+  </div>
+  <div id="signer-list-box">
+    <h2>Keys it offers</h2>
+    <ul id="signer-keys"></ul>
+    <p class="muted small">To add one: in notevault, make a "Nostr key" (or bring one in) and turn on "Apps may ask to
+      sign with this key". It shows up here within seconds.</p>
+  </div>
+  <p class="muted small">Recovery shares, and websites that ask for encryption, still need a key kept in persona.</p>
+  <div class="dlg-actions"><button id="signer-close" type="button" class="quiet">Close</button></div>
+</dialog>
+
+<dialog id="keep-dlg" aria-labelledby="keep-title">
+  <h1 id="keep-title">Keep <span class="who"></span> in notevault</h1>
+  <ol class="steps">
+    <li><strong>Copy it there</strong>
+      <p class="muted small">Export it as text, with a passphrase. In notevault, make a "Nostr key" and choose to bring it in
+        from persona's export.</p>
+      <button id="keep-export" type="button" class="small quiet">Export as text</button></li>
+    <li><strong>Offer it to apps</strong>
+      <p class="muted small">In notevault, turn on "Apps may ask to sign with this key" for it.</p>
+      <p id="keep-seen" role="status"></p></li>
+    <li><strong>Remove the copy here</strong>
+      <p class="muted small">notevault is first asked to sign a test with this key, and you approve that there. If it works,
+        persona's own copy is removed from this computer, and there is no way back from inside persona: from then on the
+        key is only in your vault, and in backups you made. The test isn't published.</p>
+      <button id="keep-go" type="button" class="danger">Test it, then remove the copy here</button></li>
+  </ol>
+  <p id="keep-error" class="bad" role="alert" hidden></p>
+  <div class="dlg-actions"><button id="keep-close" type="button" class="quiet">Close</button></div>
+</dialog>
+
+<div id="signer-wait" class="signer-wait" role="status" popover="manual"><strong>Waiting for you in notevault.</strong>
+  Open it and approve or refuse what persona asks.</div>
 
 <dialog id="import-dlg" aria-labelledby="import-title">
   <form id="import-form" method="dialog">

@@ -16,7 +16,6 @@ import (
 	"github.com/lnd3/persona/internal/devices"
 	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/keyring"
-	"github.com/lnd3/persona/internal/keystore"
 )
 
 const (
@@ -31,6 +30,7 @@ const (
 const (
 	reqWaiting = "waiting"
 	reqLocked  = "locked"  // the grant is there; the key must be unlocked to accept it
+	reqSigner  = "signer"  // the grant is there; accepting it asks the key's signer
 	reqDiffers = "differs" // it gives more than was asked for: the user accepts it, or not
 )
 
@@ -248,9 +248,12 @@ func (s *Server) checkRequest(ctx context.Context, r devices.Request, entries []
 			}
 			continue
 		}
-		s.mu.Lock()
-		var key *keystore.Record = s.keys[entries[i].Label]
-		s.mu.Unlock()
+		if entries[i].InSigner {
+			// Its signer asks the user each time, so the user says when.
+			out = reqState{reqSigner, ""}
+			continue
+		}
+		key := s.key(ctx, entries[i])
 		if key == nil {
 			out = reqState{reqLocked, ""}
 			continue

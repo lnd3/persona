@@ -22,6 +22,7 @@ import (
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keyring"
 	"github.com/lnd3/persona/internal/keystore"
+	"github.com/lnd3/persona/internal/signer"
 )
 
 const keysUsage = `
@@ -119,6 +120,9 @@ func (a *app) keysList(args []string) error {
 		note := ""
 		if ps := pl.parents[row.e.Label]; len(ps) > 1 {
 			note = "also acts for " + strings.Join(ps[1:], ", ")
+		}
+		if row.e.InSigner {
+			note = strings.TrimPrefix(note+"; in "+signer.Name, "; ")
 		}
 		fmt.Fprintf(tw, "%s%s\t%s\t%s\n", strings.Repeat("  ", row.depth), row.e.Label, n, note)
 	}
@@ -287,6 +291,9 @@ func (a *app) keysExport(args []string) error {
 	e, err := r.Find(fs.Arg(0))
 	if err != nil {
 		return err
+	}
+	if e.InSigner {
+		return fmt.Errorf("%s's key is in %s, not here: copy it there", e.Label, signer.Name)
 	}
 	pass, err := a.secret(fmt.Sprintf("Passphrase of %s: ", e.Label), c.passphraseFile, false)
 	if err != nil {

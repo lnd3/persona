@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-26 13:38:03 UTC*
+*Last updated: 2026-12-26 17:52:40 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -32,7 +32,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [D004](designs/D004-compromised-since-a-block.md) | Compromised since a block - a revocation or grant withdrawal that voids a thief's timely claims | DONE | P001 | (link if applicable) |
 | [D005](designs/D005-several-relays.md) | Several relays - publish to and read from more than one relay, so one relay going away can't stop persona | DONE | P001 | (link if applicable) |
 | [D006](designs/D006-own-devices-share-what-persona-knows.md) | Own devices share what persona knows locally, over cindertunnel when it's there - records and settings, not keys | IN_PROGRESS | P001 | (link if applicable) |
-| [D007](designs/D007-keys-kept-in-a-local-signer.md) | An identity's key can live in a local signer (notevault first) - optional, over an open interface | IDEA | P001 | (link if applicable) |
+| [D007](designs/D007-keys-kept-in-a-local-signer.md) | An identity's key can live in a local signer (notevault first) - optional, over an open interface | IN_PROGRESS | P001 | (link if applicable) |
 
 ---
 
@@ -67,6 +67,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [A025](actions/A025-devices-share-records-through-a-file.md) | Own devices share records through a file, and the watch says which device signed (D006 stage 1) | DONE | D006 | TBD |
 | [A026](actions/A026-own-devices-share-through-cindertunnel.md) | Own devices share records through cindertunnel (D006 stage 2) | DONE | D006 | TBD |
 | [A027](actions/A027-ask-another-device-for-a-grant.md) | A new device's own key and grant in one step (D006 stage 3) | DONE | D006 | TBD |
+| [A028](actions/A028-keys-in-a-local-signer.md) | Sign with keys kept in a local signer, notevault first (D007 stages 2 and 3) | IN_PROGRESS | D007 | TBD |
 
 ---
 

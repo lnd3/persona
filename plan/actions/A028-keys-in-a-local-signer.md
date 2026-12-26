@@ -1,0 +1,60 @@
+---
+id: A028
+title: Sign with keys kept in a local signer, notevault first (D007 stages 2 and 3)
+status: IN_PROGRESS
+design: D007
+project: P001
+created: 2026-12-26
+updated: 2026-12-26
+---
+
+## Context
+
+[[D007]]: the user wants the same identities on every own computer
+without export and import. notevault built its side the same day (its
+A019, v0.3.22; superplan I072 describes the interface). The user:
+"yes, start persona's side, stop before committing".
+
+## What it does
+
+- `identity.Persona` signs through `Persona.Sign`, with its own key or a
+  `Signer`. What a signer returns is used only if it verifies over
+  exactly the event asked for.
+- `internal/signer`: the client. Loopback only, no redirects.
+- `internal/keyring/insigner.go`: such a key has a folder like any other,
+  with `signer-key.json` instead of a keystore. A keystore there wins.
+- The app: "Keys in notevault" under ⋮ and on the first page; offered
+  keys appear by themselves; "Keep it in notevault…" under More.
+- The command line: `persona signer`, `connect`, `disconnect`, `keep`.
+- `docs/signer.md`, and recipe 6 in `docs/how-to.md`.
+
+## Decisions made while building
+
+- **Removing persona's copy** needs that key unlocked here and a test
+  signature by the signer. The public key remembered beside a keystore
+  could be out of date, and then the wrong key would be removed.
+- **A grant asked for from another device isn't accepted by itself** for
+  such a key: the signer would ask the user again and again.
+- **Websites:** persona asks first, since the signer can't name the site.
+- **`migrate`** refuses such a key and says how to do it by hand.
+
+## Tasks
+
+- [x] Signing through an interface; the client; the stand-in signer
+- [x] The app, the command line, the documents
+- [x] Tried against the real notevault in a browser, with test keys
+- [ ] The user tries it on two real computers
+- [ ] D007 stage 4: the watch names the device (`/v1/nostr/signed`)
+
+## Log
+
+2026-12-26 — Built, not committed. Run in Chromium against notevault
+built from its v0.3.23 source with a throwaway vault, and a local relay:
+connect, a key appearing, publishing, a grant refused and then given, a
+second persona with the same identity, and `main` moved from persona's
+own export. notevault asks about a grant every time and offers no hour.
+One key per request means a grant between two own identities in the
+signer is two questions, not the one I005 hoped for.
+
+2026-12-26 — The user: "yes, commit, prepare and tag v0.1.18", for the dev
+channel. Committed; in v0.1.18.

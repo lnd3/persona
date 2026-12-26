@@ -241,7 +241,7 @@ func TestForeignGrantAlerts(t *testing.T) {
 	e := newEnv(t)
 	e.login()
 	e.post("/api/create", `{"passphrase":"correct horse"}`, 200)
-	me := e.s.actingKey().Persona
+	me := e.s.actingKey(context.Background()).Persona
 	thief, _ := identity.New()
 	g, _ := grant.NewGrant(me, thief.PublicKey, grant.Value{Capabilities: []grant.Capability{{Can: "org.example.everything"}},
 		NotBefore: e.now.Unix(), NotAfter: e.now.Unix() + 86400})

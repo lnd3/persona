@@ -43,6 +43,7 @@ import (
 
 	"github.com/lnd3/persona/internal/attestation"
 	"github.com/lnd3/persona/internal/grant"
+	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/recovery"
 	"github.com/lnd3/persona/internal/revocation"
 )
@@ -51,8 +52,9 @@ import (
 type Keys interface {
 	// Public is the public key of the identity labelled label.
 	Public(label string) (string, bool)
-	// Secret is its private key, while it's unlocked.
-	Secret(label string) (string, bool)
+	// Key signs as it; ok is false while it can't: locked, or its signer
+	// is. ctx ends the wait for a signer outside the app (D007).
+	Key(ctx context.Context, label string) (key identity.Persona, ok bool)
 }
 
 // Conn is one website's connection.
@@ -391,7 +393,7 @@ func (s *Service) Answer(id string, d Decision) error {
 		return errors.New("bunker: this kind of request is asked about every time")
 	}
 	if d != Reject {
-		if _, ok := s.keys.Secret(p.Identity); !ok {
+		if _, ok := s.keys.Key(context.Background(), p.Identity); !ok {
 			return ErrLocked
 		}
 	}
@@ -572,11 +574,11 @@ func (s *Service) serve(ctx context.Context, c Conn, req nip46.Request) (string,
 		}
 		p := &Pending{Method: req.Method, Event: &evt, Warning: warning(evt), CanAlways: evt.Kind != attestation.Kind,
 			perm: "kind:" + strconv.Itoa(evt.Kind)}
-		sk, err := s.approve(ctx, c, p)
+		key, err := s.approve(ctx, c, p)
 		if err != nil {
 			return "", err
 		}
-		if err := evt.Sign(sk); err != nil {
+		if err := key.Sign(&evt); err != nil {
 			return "", err
 		}
 		b, _ := json.Marshal(evt)
@@ -585,16 +587,22 @@ func (s *Service) serve(ctx context.Context, c Conn, req nip46.Request) (string,
 		if len(req.Params) != 2 || !nostr.IsValidPublicKey(req.Params[0]) {
 			return "", fmt.Errorf("%s takes a public key and a text", req.Method)
 		}
+		if k, _ := s.keys.Key(ctx, c.Identity); k.Signer != nil {
+			return "", fmt.Errorf("%s: this identity's key is kept outside persona, where it can only sign", req.Method)
+		}
 		family := req.Method[:5]
 		p := &Pending{Method: req.Method, Peer: req.Params[0], CanAlways: true, perm: family}
 		if strings.HasSuffix(req.Method, "decrypt") {
 			p.Warning = "This lets the site read a message sent to you."
 		}
-		sk, err := s.approve(ctx, c, p)
+		key, err := s.approve(ctx, c, p)
 		if err != nil {
 			return "", err
 		}
-		return crypt(req.Method, sk, req.Params[0], req.Params[1])
+		if key.PrivateKey == "" {
+			return "", identity.ErrNoPrivateKey
+		}
+		return crypt(req.Method, key.PrivateKey, req.Params[0], req.Params[1])
 	default:
 		return "", fmt.Errorf("%s isn't supported", req.Method)
 	}
@@ -623,14 +631,16 @@ func crypt(method, sk, peer, text string) (string, error) {
 	}
 }
 
-// approve returns the identity's private key once the request may go
-// ahead: at once when the connection always allows it and the key is
-// unlocked, else after the user approves it in the app.
-func (s *Service) approve(ctx context.Context, c Conn, p *Pending) (string, error) {
+// approve returns the identity's key once the request may go ahead: at
+// once when the connection always allows it and the key is unlocked,
+// else after the user approves it in the app. A key in a signer outside
+// the app is asked for there as well; that signer doesn't know the site.
+func (s *Service) approve(ctx context.Context, c Conn, p *Pending) (identity.Persona, error) {
+	var none identity.Persona
 	allowed := p.CanAlways && slices.Contains(c.Always, p.perm)
 	if allowed {
-		if sk, ok := s.keys.Secret(c.Identity); ok {
-			return sk, nil
+		if key, ok := s.keys.Key(ctx, c.Identity); ok {
+			return key, nil
 		}
 		p.Locked = true
 	}
@@ -645,7 +655,7 @@ func (s *Service) approve(ctx context.Context, c Conn, p *Pending) (string, erro
 	}
 	if n >= maxPendingPerConn {
 		s.mu.Unlock()
-		return "", errors.New("too many requests waiting; answer them in the app first")
+		return none, errors.New("too many requests waiting; answer them in the app first")
 	}
 	s.pending = append(s.pending, p)
 	s.mu.Unlock()
@@ -659,13 +669,13 @@ func (s *Service) approve(ctx context.Context, c Conn, p *Pending) (string, erro
 	case d = <-p.answer:
 	case <-timer.C:
 		s.drop(p.ID)
-		return "", errors.New("not approved in time")
+		return none, errors.New("not approved in time")
 	case <-ctx.Done():
 		s.drop(p.ID)
-		return "", ctx.Err()
+		return none, ctx.Err()
 	}
 	if d == Reject {
-		return "", errors.New("the user rejected it")
+		return none, errors.New("the user rejected it")
 	}
 	if d == Always {
 		s.mu.Lock()
@@ -677,14 +687,14 @@ func (s *Service) approve(ctx context.Context, c Conn, p *Pending) (string, erro
 		err := s.saveLocked()
 		s.mu.Unlock()
 		if err != nil {
-			return "", err
+			return none, err
 		}
 	}
-	sk, ok := s.keys.Secret(c.Identity)
+	key, ok := s.keys.Key(ctx, c.Identity)
 	if !ok {
-		return "", ErrLocked
+		return none, ErrLocked
 	}
-	return sk, nil
+	return key, nil
 }
 
 func (s *Service) drop(id string) {

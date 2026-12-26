@@ -30,3 +30,5 @@ Format: `YYYY-MM-DD | ID | old_status → new_status | note`
 2026-12-25 | A026 | NEW → DONE | Own devices share records through cindertunnel (D006 stage 2); not released yet
 2026-12-26 | A027 | NEW → DONE | A new device makes its own key and asks another for its grant (D006 stage 3); not released yet
 2026-12-26 | D007 | NEW → IDEA | An identity's key can live in a local signer, notevault first; optional, over an open interface; from the user after trying D006 on two computers
+2026-12-26 | D007 | IDEA → IN_PROGRESS | notevault's part is in its v0.3.22; the user started persona's
+2026-12-26 | A028 | NEW → IN_PROGRESS | persona signs with keys kept in a local signer (D007 stages 2 and 3); built, not committed

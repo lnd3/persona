@@ -36,7 +36,7 @@ func TestDeviceRecordsNeverSilence(t *testing.T) {
 	e := newEnv(t)
 	e.login()
 	e.post("/api/create", `{"passphrase":"correct horse"}`, 200)
-	me := e.s.actingKey().Persona
+	me := e.s.actingKey(context.Background()).Persona
 	other, _ := identity.New()
 	mk := func(can string) string {
 		g, err := grant.NewGrant(me, other.PublicKey, grant.Value{Capabilities: []grant.Capability{{Can: can}},
@@ -88,7 +88,7 @@ func TestDeviceKeysAreNotOurs(t *testing.T) {
 	e := newEnv(t)
 	e.login()
 	e.post("/api/create", `{"passphrase":"correct horse"}`, 200)
-	me := e.s.actingKey().Persona
+	me := e.s.actingKey(context.Background()).Persona
 	thief, _ := identity.New()
 	v, _ := json.Marshal(map[string]string{"successor": thief.PublicKey, "reason": "retired"})
 	rev, err := attestation.New(me, me.PublicKey, revocation.RevokeClaimType, string(v), "")
@@ -118,7 +118,7 @@ func TestDevicesExportImportOverHTTP(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Header().Get("Content-Disposition"), "attachment") {
 		t.Fatalf("export: %d %v", w.Code, w.Header())
 	}
-	if strings.Contains(w.Body.String(), e.s.actingKey().Persona.PrivateKey) {
+	if strings.Contains(w.Body.String(), e.s.actingKey(context.Background()).Persona.PrivateKey) {
 		t.Fatal("the export has the private key")
 	}
 	d.post("/api/devices/import", w.Body.String(), 200)
@@ -126,7 +126,7 @@ func TestDevicesExportImportOverHTTP(t *testing.T) {
 	// More than an ordinary request may carry.
 	d.post("/api/devices/import", strings.Replace(w.Body.String(), "{", "{"+strings.Repeat(" ", 2*maxBody), 1), 200)
 	got := d.do(http.MethodGet, "/api/devices", "", nil).Body.String()
-	if !strings.Contains(got, `"name":"laptop"`) || !strings.Contains(got, npub(e.s.actingKey().Persona.PublicKey)) {
+	if !strings.Contains(got, `"name":"laptop"`) || !strings.Contains(got, npub(e.s.actingKey(context.Background()).Persona.PublicKey)) {
 		t.Fatal(got)
 	}
 	d.post("/api/devices/forget", `{"id":"laptop"}`, 200)
@@ -149,7 +149,7 @@ func TestShareOverHTTP(t *testing.T) {
 	e.s.sharer.URL = pcs[0].URL
 	e.login()
 	e.post("/api/create", `{"passphrase":"correct horse"}`, 200)
-	me := e.s.actingKey().Persona
+	me := e.s.actingKey(context.Background()).Persona
 	other, _ := identity.New()
 	g, err := grant.NewGrant(me, other.PublicKey, grant.Value{Capabilities: []grant.Capability{{Can: "org.example.a"}},
 		NotBefore: e.now.Unix(), NotAfter: e.now.Unix() + 86400})

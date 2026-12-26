@@ -23,6 +23,7 @@ import (
 	"github.com/lnd3/persona/internal/keyring"
 	"github.com/lnd3/persona/internal/keystore"
 	"github.com/lnd3/persona/internal/ots"
+	"github.com/lnd3/persona/internal/signer"
 	"github.com/lnd3/persona/internal/watch"
 )
 
@@ -35,9 +36,8 @@ func (s *Server) ring() keyring.Ring {
 // (which may have another file name under --keystore).
 func (s *Server) entries() []keyring.Entry {
 	var out []keyring.Entry
-	if s.cfg.Keystore.Exists() {
-		out = append(out, keyring.Entry{Label: keyring.Main, Path: s.cfg.Keystore.Path,
-			PubKey: watch.Current(s.cfg.Keystore.Path)})
+	if e, ok := keyring.At(keyring.Main, s.cfg.Keystore.Path); ok {
+		out = append(out, e)
 	}
 	all, _ := s.ring().List()
 	for _, e := range all {
@@ -73,17 +73,16 @@ func (s *Server) find(sel string) (keyring.Entry, bool) {
 
 func otsDir(e keyring.Entry) string { return filepath.Join(filepath.Dir(e.Path), "ots") }
 
-// actingKey is the unlocked key the page acts as, or nil.
-func (s *Server) actingKey() *keystore.Record {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.keys[s.acting]
+// actingKey is the key the page acts as, or nil while it's locked.
+func (s *Server) actingKey(ctx context.Context) *keystore.Record {
+	_, rec, _ := s.actingEntry(ctx)
+	return rec
 }
 
 // currentKey is the acting key's public key: unlocked, or else the one
 // last unlocked.
 func (s *Server) currentKey() string {
-	if k := s.actingKey(); k != nil {
+	if k := s.actingKey(context.Background()); k != nil {
 		return k.Persona.PublicKey
 	}
 	s.mu.Lock()
@@ -116,6 +115,9 @@ type keyView struct {
 	Label    string `json:"label"`
 	Npub     string `json:"npub,omitempty"`
 	Unlocked bool   `json:"unlocked"`
+	// Signer is how a key kept outside persona stands (signer.go); ""
+	// for a key kept here. Unlocked is then whether the signer answers.
+	Signer string `json:"signer,omitempty"`
 }
 
 type stateResp struct {
@@ -141,6 +143,7 @@ type stateResp struct {
 	Asking     []askingView  `json:"asking"`  // other devices want a grant from a key here
 	Asked      []askedView   `json:"asked"`   // what this device waits for
 	Sharing    bool          `json:"sharing"` // through cindertunnel
+	Signer     signerView    `json:"signer"`
 }
 
 // foreignView is a grant signed by one of your keys that this computer
@@ -161,15 +164,19 @@ func (s *Server) state() stateResp {
 	watched, _ := s.watchedKeys()
 	asking, asked := s.requestViews(entries)
 	sharing := s.sharer.Status().On
+	sig := s.signerView(entries)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.keys[s.acting]; !ok && !slices.ContainsFunc(entries, func(e keyring.Entry) bool { return e.Label == s.acting }) {
 		s.acting = keyring.Main
+		if len(entries) > 0 { // main itself, unless there is none here
+			s.acting = entries[0].Label
+		}
 	}
 	st := stateResp{Version: s.cfg.Version, Keystore: s.cfg.Keystore.Path, Exists: len(entries) > 0,
 		Acting: s.acting, WatchErr: s.watchErr, Checking: s.checking, Relays: s.cfg.Relays,
 		EveryMin: int(s.cfg.WatchEvery / time.Minute), IdleMin: int(s.cfg.Idle / time.Minute),
-		Watched: []string{}, Keys: []keyView{}, Foreign: []foreignView{}, Asking: asking, Asked: asked, Sharing: sharing}
+		Watched: []string{}, Keys: []keyView{}, Foreign: []foreignView{}, Asking: asking, Asked: asked, Sharing: sharing, Signer: sig}
 	for _, f := range s.foreign {
 		f.Device, f.Answer = s.shared.By(f.EventID), s.shared.Answered(f.EventID)
 		if f.Answer != devices.Mine {
@@ -185,6 +192,9 @@ func (s *Server) state() stateResp {
 		pk := e.PubKey
 		if rec != nil {
 			pk = rec.Persona.PublicKey
+		} else if e.InSigner {
+			v.Signer = s.signer.keyState(pk)
+			v.Unlocked = v.Signer == sigOK
 		}
 		if pk != "" {
 			v.Npub = npub(pk)
@@ -192,9 +202,11 @@ func (s *Server) state() stateResp {
 		st.Keys = append(st.Keys, v)
 		st.AnyOpen = st.AnyOpen || rec != nil
 		if e.Label == s.acting {
-			st.Npub, st.Keystore = v.Npub, e.Path
+			st.Npub, st.Unlocked = v.Npub, v.Unlocked
+			if st.Keystore = e.Path; e.InSigner {
+				st.Keystore = ""
+			}
 			if rec != nil {
-				st.Unlocked = true
 				st.Generation = rec.Generation
 				st.Created = rec.Created.UTC().Format(time.RFC3339)
 			}
@@ -226,8 +238,8 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "use a passphrase of at least 8 characters")
 		return
 	}
-	if s.cfg.Keystore.Exists() {
-		fail(w, http.StatusConflict, "a key already exists in "+s.cfg.Keystore.Path)
+	if e, ok := s.entry(keyring.Main); ok {
+		fail(w, http.StatusConflict, "a key already exists in "+filepath.Dir(e.Path))
 		return
 	}
 	p, err := s.newPersona(identity.PurposeIdentity)
@@ -272,7 +284,7 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad request")
 		return
 	}
-	if !s.cfg.Keystore.Exists() {
+	if len(s.entries()) == 0 {
 		fail(w, http.StatusConflict, "create your own key first")
 		return
 	}
@@ -302,9 +314,7 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "a key made under another needs a grant saying what it may do")
 			return
 		}
-		s.mu.Lock()
-		parentKey = s.keys[parent.Label]
-		s.mu.Unlock()
+		parentKey = s.key(r.Context(), parent)
 		if parentKey == nil {
 			fail(w, http.StatusForbidden, fmt.Sprintf("unlock %q first: it signs the new key's grant", parent.Label))
 			return
@@ -332,6 +342,10 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 		e, ok := s.entry(req.SameAs)
 		if !ok {
 			fail(w, http.StatusBadRequest, "no key named "+req.SameAs)
+			return
+		}
+		if e.InSigner {
+			fail(w, http.StatusBadRequest, e.Label+" is kept in "+signer.Name+" and has no passphrase here: give the new key its own")
 			return
 		}
 		st := keystore.FileStore{Path: e.Path, WorkFactor: s.cfg.Keystore.WorkFactor}
@@ -398,6 +412,10 @@ func (s *Server) handleExportText(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no key named "+req.Label)
 		return
 	}
+	if e.InSigner {
+		fail(w, http.StatusConflict, e.Label+"'s key is in "+signer.Name+", not here: copy it there")
+		return
+	}
 	if req.NewPassphrase != "" && len(req.NewPassphrase) < minPassBytes {
 		fail(w, http.StatusBadRequest, "use a passphrase of at least 8 characters")
 		return
@@ -432,7 +450,7 @@ func (s *Server) handleImportText(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "paste the exported text")
 		return
 	}
-	first := !s.cfg.Keystore.Exists()
+	first := len(s.entries()) == 0
 	switch {
 	case first:
 		req.Label = keyring.Main
@@ -502,7 +520,7 @@ func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 	}
 	opened := 0
 	for _, e := range entries {
-		if req.Label != "" && e.Label != req.Label {
+		if e.InSigner || req.Label != "" && e.Label != req.Label {
 			continue
 		}
 		st := keystore.FileStore{Path: e.Path, WorkFactor: s.cfg.Keystore.WorkFactor}
@@ -599,16 +617,17 @@ type publishView struct {
 	StampErr string        `json:"stamp_error,omitempty"`
 }
 
-// acting returns the acting entry and its unlocked key.
-func (s *Server) actingEntry() (keyring.Entry, *keystore.Record, error) {
+// actingEntry returns the acting entry and the key that signs as it.
+// ctx ends the wait for a signer outside persona.
+func (s *Server) actingEntry(ctx context.Context) (keyring.Entry, *keystore.Record, error) {
 	s.mu.Lock()
 	label := s.acting
-	rec := s.keys[label]
 	s.mu.Unlock()
 	e, ok := s.entry(label)
 	if !ok {
 		return e, nil, errors.New("no key to act as")
 	}
+	rec := s.key(ctx, e)
 	if rec == nil {
 		return e, nil, fmt.Errorf("unlock %q to sign", label)
 	}
@@ -705,7 +724,7 @@ func (s *Server) handleGrant(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad request")
 		return
 	}
-	from, key, err := s.actingEntry()
+	from, key, err := s.actingEntry(r.Context())
 	if err != nil {
 		fail(w, http.StatusForbidden, err.Error())
 		return
@@ -721,9 +740,7 @@ func (s *Server) handleGrant(w http.ResponseWriter, r *http.Request) {
 	grantee, perr := parseNpub(to)
 	if e, ok := s.find(to); ok {
 		local, grantee, perr = &e, e.PubKey, nil
-		s.mu.Lock()
-		localKey = s.keys[e.Label]
-		s.mu.Unlock()
+		localKey = s.key(r.Context(), e)
 		if localKey == nil {
 			fail(w, http.StatusForbidden, fmt.Sprintf("unlock %q too: a key here accepts its grant in the same step", e.Label))
 			return
@@ -834,7 +851,7 @@ func (s *Server) handleGrantAccept(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad request")
 		return
 	}
-	e, key, err := s.actingEntry()
+	e, key, err := s.actingEntry(r.Context())
 	if err != nil {
 		fail(w, http.StatusForbidden, err.Error())
 		return
@@ -871,7 +888,7 @@ func (s *Server) handleGrantWithdraw(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad request")
 		return
 	}
-	e, key, err := s.actingEntry()
+	e, key, err := s.actingEntry(r.Context())
 	if err != nil {
 		fail(w, http.StatusForbidden, err.Error())
 		return
@@ -922,7 +939,7 @@ func (s *Server) handleGrantSince(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "bad request")
 		return
 	}
-	_, key, err := s.actingEntry()
+	_, key, err := s.actingEntry(r.Context())
 	if err != nil {
 		fail(w, http.StatusForbidden, err.Error())
 		return

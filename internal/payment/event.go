@@ -85,7 +85,7 @@ func (p PendingClaim) Finalize(attester identity.Persona, summary string, receip
 		Content:   summary,
 		Tags:      tags,
 	}
-	if err := evt.Sign(attester.PrivateKey); err != nil {
+	if err := attester.Sign(evt); err != nil {
 		return nil, err
 	}
 	return evt, nil

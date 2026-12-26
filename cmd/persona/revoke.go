@@ -18,9 +18,11 @@ import (
 
 	"github.com/lnd3/persona/internal/devices"
 	"github.com/lnd3/persona/internal/identity"
+	"github.com/lnd3/persona/internal/keyring"
 	"github.com/lnd3/persona/internal/keystore"
 	"github.com/lnd3/persona/internal/ots"
 	"github.com/lnd3/persona/internal/revocation"
+	"github.com/lnd3/persona/internal/signer"
 	"github.com/lnd3/persona/internal/watch"
 )
 
@@ -250,6 +252,9 @@ func (a *app) cmdMigrate(args []string) error {
 	if err != nil {
 		return err
 	}
+	if _, ok := keyring.SignerKey(s.Path); ok {
+		return fmt.Errorf("this key is kept in %s, and migrate replaces a key kept in persona. Make the new key, then: persona revoke --successor NEW-NPUB --publish, and as the new key: persona successor accept --old OLD-NPUB --publish", signer.Name)
+	}
 	if !s.Exists() {
 		return a.noKey(&c, s)
 	}
@@ -427,6 +432,13 @@ func (a *app) cmdWatch(args []string) error {
 	if err != nil {
 		return err
 	}
+	if _, ok := keyring.SignerKey(s.Path); ok {
+		watched, err := watch.Keys(s.Path) // public keys only: nothing to unlock
+		if err != nil {
+			return err
+		}
+		return a.watchKeys(&c, watched, *esplora, *timeout)
+	}
 	if !s.Exists() {
 		return a.noKey(&c, s)
 	}
@@ -452,8 +464,12 @@ func (a *app) cmdWatch(args []string) error {
 	if err := watch.SaveKeys(s.Path, watched[0], watched[1:]...); err != nil {
 		fmt.Fprintf(a.stderr, "  (couldn't save the watch list for the app: %v)\n", err)
 	}
+	return a.watchKeys(&c, watched, *esplora, *timeout)
+}
 
-	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+// watchKeys reports the claims about watched, public keys of the owner's.
+func (a *app) watchKeys(c *common, watched []string, esplora string, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	rep, err := watch.Check(ctx, revocation.RelaySource{URLs: c.relayList()}, watched, time.Now())
 	if err != nil {
@@ -472,11 +488,11 @@ func (a *app) cmdWatch(args []string) error {
 		if !shown[k] {
 			continue
 		}
-		if res, err := a.resolver(&c, *esplora, false).Resolve(ctx, k); err == nil {
+		if res, err := a.resolver(c, esplora, false).Resolve(ctx, k); err == nil {
 			a.printResult(res)
 		}
 	}
-	a.printElsewhere(ctx, &c, *esplora, watched)
+	a.printElsewhere(ctx, c, esplora, watched)
 	alerts := rep.Alerts()
 	if alerts == 0 {
 		fmt.Fprintf(a.stdout, "no unexpected revocation claims about your %d key(s)\n", len(watched))

@@ -22,7 +22,8 @@
 //
 // The key unlocks with its passphrase, lives in this process's memory
 // only while unlocked, and locks again after Idle without requests.
-// Nothing here ever returns the private key.
+// Nothing here ever returns the private key. A key kept in a signer
+// outside persona never comes here at all (signer.go).
 package webui
 
 import (
@@ -113,6 +114,9 @@ type Config struct {
 	// Tunnel is the local cindertunnel's address ("" for its default),
 	// for sharing with the owner's other devices (D006).
 	Tunnel string
+	// Signer is the address of a local signer that may hold keys, asked
+	// for access when the user connects it ("" for notevault's; D007).
+	Signer string
 	// NewKey makes a key without the user's movement: tests only (the
 	// app itself always uses the movement collected through /api/mix).
 	NewKey func(purpose string) (identity.Persona, error)
@@ -140,6 +144,7 @@ type Server struct {
 	foreign  []foreignView
 	shared   devices.Snapshot // what the owner's other devices reported
 	sharer   *devices.Sharer
+	signer   signerConn
 	shareNow chan struct{} // wakes RunShare
 	// Grants asked for (requests.go). Only RunShare touches the last two.
 	imports    atomic.Int64 // rounds that took in records
@@ -349,6 +354,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleDecline(w, r)
 	case r.URL.Path == "/api/devices/answer" && r.Method == http.MethodPost:
 		s.handleDevicesAnswer(w, r)
+	case r.URL.Path == "/api/signer" && r.Method == http.MethodPost:
+		s.handleSigner(w, r)
+	case r.URL.Path == "/api/signer/keep" && r.Method == http.MethodPost:
+		s.handleSignerKeep(w, r)
+	case r.URL.Path == "/api/signer/forget" && r.Method == http.MethodPost:
+		s.handleSignerForget(w, r)
 	case r.URL.Path == "/api/tree" && r.Method == http.MethodGet:
 		s.handleTree(w, r)
 	case r.URL.Path == "/api/grants" && r.Method == http.MethodGet:
@@ -547,7 +558,7 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if evt.Sig == "" {
-		key := s.actingKey()
+		key := s.actingKey(r.Context())
 		if key == nil {
 			fail(w, http.StatusForbidden, "unlock this key to sign")
 			return
@@ -559,8 +570,8 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 			evt.Tags = nostr.Tags{}
 		}
 		evt.ID = ""
-		if err := evt.Sign(key.Persona.PrivateKey); err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
+		if err := key.Persona.Sign(evt); err != nil {
+			fail(w, http.StatusConflict, err.Error())
 			return
 		}
 	} else if err := relays.Check(evt); err != nil {

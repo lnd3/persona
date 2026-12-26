@@ -103,7 +103,7 @@ func NewTagged(attester identity.Persona, subjectPubKey, claimType, claimValue, 
 	}
 	evt.Tags = append(evt.Tags, Labels(claimType)...)
 	evt.Tags = append(evt.Tags, extra...)
-	if err := evt.Sign(attester.PrivateKey); err != nil {
+	if err := attester.Sign(evt); err != nil {
 		return nil, err
 	}
 	return evt, nil

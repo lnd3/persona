@@ -210,7 +210,7 @@ func (a *app) runUI(c *common, addr string, openBrowser, useTray bool, every tim
 		}
 		return err
 	}
-	s, url, err := webui.New(webui.Config{Keystore: store, Relays: c.relayList(), Version: version, WatchEvery: every, Tunnel: a.getenv("PERSONA_CINDERTUNNEL"),
+	s, url, err := webui.New(webui.Config{Keystore: store, Relays: c.relayList(), Version: version, WatchEvery: every, Tunnel: a.getenv("PERSONA_CINDERTUNNEL"), Signer: a.getenv("PERSONA_SIGNER"),
 		OnAlert: func(rep watch.Report) {
 			msg := alertText(rep)
 			log.Printf("ALERT: %s", msg)
@@ -296,6 +296,7 @@ func (a *app) runUI(c *common, addr string, openBrowser, useTray bool, every tim
 	go s.WatchLoop(ctx)
 	go s.RunBunker(ctx)
 	go s.RunShare(ctx)
+	go s.RunSigner(ctx)
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(ln) }()
 

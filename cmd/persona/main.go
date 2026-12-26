@@ -29,6 +29,7 @@ import (
 	"github.com/lnd3/persona/internal/keyring"
 	"github.com/lnd3/persona/internal/keystore"
 	"github.com/lnd3/persona/internal/relays"
+	"github.com/lnd3/persona/internal/signer"
 	"github.com/lnd3/persona/internal/tray"
 	"github.com/lnd3/persona/internal/watch"
 )
@@ -119,7 +120,7 @@ func (a *app) run(args []string) error {
 		return a.launch(false)
 	}
 	if args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprint(a.stdout, usage+revocationUsage+releaseUsage+uiUsage+keysUsage+grantUsage+relaysUsage+devicesUsage)
+		fmt.Fprint(a.stdout, usage+revocationUsage+releaseUsage+uiUsage+keysUsage+grantUsage+relaysUsage+devicesUsage+signerUsage)
 		return nil
 	}
 	cmd, rest := args[0], args[1:]
@@ -141,6 +142,8 @@ func (a *app) run(args []string) error {
 		return a.cmdRelays(rest)
 	case "devices":
 		return a.cmdDevices(rest)
+	case "signer":
+		return a.cmdSigner(rest)
 	case "grant":
 		return a.cmdGrant(rest)
 	case "init":
@@ -338,6 +341,9 @@ func (a *app) unlock(c *common, stdinBusy bool) (identity.Persona, error) {
 	if err != nil {
 		return identity.Persona{}, err
 	}
+	if k, ok := keyring.SignerKey(s.Path); ok {
+		return a.signerKey(s.Path, k)
+	}
 	if !s.Exists() {
 		return identity.Persona{}, a.noKey(c, s)
 	}
@@ -366,6 +372,9 @@ func (a *app) cmdInit(args []string) error {
 	}
 	if s.Exists() {
 		return fmt.Errorf("%w: %s", keystore.ErrExists, s.Path)
+	}
+	if k, ok := keyring.SignerKey(s.Path); ok {
+		return fmt.Errorf("your main key is kept in %s (%s); make another with persona keys new", signer.Name, npubOf(k.PubKey))
 	}
 	p, pass, err := a.newKey(&c, *imp, identity.PurposeIdentity, "your persona identity")
 	if err != nil {
@@ -496,7 +505,7 @@ func (a *app) signEvent(c *common, evt *nostr.Event, stdinBusy bool) error {
 		evt.Tags = nostr.Tags{}
 	}
 	evt.ID, evt.Sig = "", ""
-	return evt.Sign(p.PrivateKey)
+	return p.Sign(evt)
 }
 
 func (a *app) printJSON(v any) error {

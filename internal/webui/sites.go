@@ -16,11 +16,12 @@ import (
 	"github.com/nbd-wtf/go-nostr"
 
 	"github.com/lnd3/persona/internal/bunker"
+	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/relays"
 )
 
 // bunkerKeys gives the bunker the app's identities: public keys always,
-// private keys only while unlocked.
+// the keys themselves only while unlocked.
 type bunkerKeys struct{ s *Server }
 
 func (k bunkerKeys) Public(label string) (string, bool) {
@@ -31,14 +32,16 @@ func (k bunkerKeys) Public(label string) (string, bool) {
 	return e.PubKey, true
 }
 
-func (k bunkerKeys) Secret(label string) (string, bool) {
-	k.s.mu.Lock()
-	defer k.s.mu.Unlock()
-	r := k.s.keys[label]
-	if r == nil {
-		return "", false
+func (k bunkerKeys) Key(ctx context.Context, label string) (identity.Persona, bool) {
+	e, ok := k.s.entry(label)
+	if !ok {
+		return identity.Persona{}, false
 	}
-	return r.Persona.PrivateKey, true
+	r := k.s.key(ctx, e)
+	if r == nil {
+		return identity.Persona{}, false
+	}
+	return r.Persona, r.Persona.Signer == nil || k.s.signer.keyState(e.PubKey) == sigOK
 }
 
 // openBunker sets up the remote signer, its connections kept next to
@@ -210,7 +213,7 @@ func (s *Server) sitesResp() map[string]any {
 		if pk, ok := keys.Public(p.Identity); ok {
 			v.Npub = npub(pk)
 		}
-		_, v.Unlocked = keys.Secret(p.Identity)
+		_, v.Unlocked = keys.Key(context.Background(), p.Identity)
 		if p.Event != nil {
 			k := p.Event.Kind
 			v.Kind, v.Content, v.AlwaysFor = &k, p.Event.Content, kindPlural(k)

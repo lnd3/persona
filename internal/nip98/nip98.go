@@ -40,7 +40,7 @@ func BuildAuthHeader(p identity.Persona, url, method string) (string, error) {
 			{"method", method},
 		},
 	}
-	if err := evt.Sign(p.PrivateKey); err != nil {
+	if err := p.Sign(evt); err != nil {
 		return "", err
 	}
 	j, err := json.Marshal(evt)

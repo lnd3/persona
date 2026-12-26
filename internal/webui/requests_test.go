@@ -28,7 +28,7 @@ func twoDevices(t *testing.T) (desk, lap *env, identity string) {
 	desk.post("/api/devices/name", `{"name":"desktop"}`, 200)
 	lap.post("/api/devices/name", `{"name":"laptop"}`, 200)
 	sendRecords(desk, lap)
-	return desk, lap, npub(desk.s.actingKey().Persona.PublicKey)
+	return desk, lap, npub(desk.s.actingKey(context.Background()).Persona.PublicKey)
 }
 
 func sendRecords(from, to *env) {

@@ -1,6 +1,6 @@
 # How to
 
-Five common tasks. Each works in the app or from the command line;
+Six common tasks. Each works in the app or from the command line;
 `persona help` lists every command.
 
 ## 1. A publisher identity with one build key per product
@@ -146,6 +146,9 @@ count from the revocation's block, not the one you name.
 
 ## 5. persona on two computers
 
+To have the same identities on both without copying keys by hand, see
+recipe 6. This one is about what persona knows only on one computer.
+
 When the same key is on two computers, each one warns about grants the
 other made: it can't tell them from a thief's. Give each computer the
 other's records, and the warning says which device made the grant.
@@ -237,3 +240,44 @@ On the computer with the identity:
     persona devices give ID
 
 And back on the build machine: `persona devices accept`.
+
+## 6. The same identities on every computer, with notevault
+
+notevault can hold your identities' keys. Its vault syncs between your
+computers, so each persona there shows the same identities. persona
+never gets those keys: it asks notevault to sign, and you answer in
+notevault. You need notevault v0.3.22 or later. persona works fully
+without it.
+
+**On each computer, once:** ⋮, "Keys in notevault", Connect, and allow
+persona in notevault. (`persona signer connect` does the same.) On a new
+computer, choose "Use keys in notevault" instead of creating a key.
+
+**A new identity:** in notevault, add a "Nostr key", leave the key empty
+to make one, and turn on "Apps may ask to sign with this key". It shows
+up in persona within seconds.
+
+**An identity you have in persona:** open it, More, "Keep it in
+notevault…". You export it as text, bring that into notevault, and offer
+it to apps there. Until you take the last step it's in both. The last
+step has notevault sign a test and then removes persona's own copy from
+that computer. (`persona signer keep LABEL`.)
+
+**Good to know:**
+- **Back up the vault first.** After the last step the key is only
+  there, and in the copies you made.
+- Names stay per computer. If the name is taken, the key gets
+  "-notevault" added; your first key's name, "main", is never reused.
+- Locking persona doesn't lock notevault, nor the other way round.
+- A grant to another of your own identities in notevault is two
+  questions there: one key grants, the other accepts.
+- For a website, persona asks first, because only persona knows which
+  site it is; then notevault asks, unless you set a rule there.
+- With one key on two computers, each still warns about grants made on
+  the other. Sharing records (recipe 5) names the computer.
+- Keep build keys in persona: builds run with nobody there to answer.
+- If a computer is stolen, removing it from the vault stops what comes
+  later. It doesn't take back a key it already has (recipe 4).
+
+Another program can take notevault's place: [signer.md](signer.md)
+describes the interface.

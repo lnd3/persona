@@ -200,3 +200,9 @@ footer { text-align: center; padding: 12px 16px 24px; }
 .notes ul { margin: 4px 0; padding-left: 20px; }
 .notes p { margin: 6px 0; }
 #devices-dlg h2 { margin-top: 20px; }
+
+/* A key kept in notevault: what persona waits for there. */
+.signer-wait { position: fixed; inset: 14px auto auto 50%; transform: translateX(-50%); margin: 0; max-width: calc(100vw - 24px);
+  padding: 12px 18px; border: 2px solid var(--accent); border-radius: 10px; background: var(--panel); color: var(--text);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
+.ask-note.row { justify-content: space-between; }

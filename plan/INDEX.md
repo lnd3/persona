@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-24 12:35:35 UTC*
+*Last updated: 2026-12-26 01:16:14 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -64,6 +64,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [A023](actions/A023-identities-and-utility-keys.md) | Several identities in the app, and grants - two-way attested, time-limited, withdrawable capabilities (D003) | IN_PROGRESS | D003 | TBD |
 | [A024](actions/A024-ots-upgrade-says-when-it-fails.md) | persona ots upgrade says when a calendar or publish fails, and exits non-zero | DONE | D002 | TBD |
 | [A025](actions/A025-devices-share-records-through-a-file.md) | Own devices share records through a file, and the watch says which device signed (D006 stage 1) | DONE | D006 | TBD |
+| [A026](actions/A026-own-devices-share-through-cindertunnel.md) | Own devices share records through cindertunnel (D006 stage 2) | DONE | D006 | TBD |
 
 ---
 

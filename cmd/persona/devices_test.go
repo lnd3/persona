@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lnd3/persona/internal/attestation"
 	"github.com/lnd3/persona/internal/identity"
@@ -12,6 +13,7 @@ import (
 	"github.com/lnd3/persona/internal/keystore"
 	"github.com/lnd3/persona/internal/ots"
 	"github.com/lnd3/persona/internal/relays/relaytest"
+	"github.com/lnd3/persona/internal/tunnel/tunneltest"
 )
 
 // The same key on two computers: the desktop lists what the laptop
@@ -77,4 +79,56 @@ func TestDevicesAcrossTwoComputers(t *testing.T) {
 	out, _ := run(lap, "", "devices", "export", "--key", "main")
 	run(desk, out, "devices", "import", "-")
 	run(desk, "", "devices", "forget", "laptop")
+}
+
+func TestDevicesShareCommand(t *testing.T) {
+	_, pcs := tunneltest.New(t, time.Now, "Desktop", "Laptop")
+	pcs[0].Licensed = true
+	setup := func(pc *tunneltest.PC) map[string]string {
+		dir := t.TempDir()
+		if _, err := (keyring.Ring{Root: dir, WorkFactor: 10}).Create("main", []byte("pass"), keystore.NewRecord(mustID(t))); err != nil {
+			t.Fatal(err)
+		}
+		env := map[string]string{"PERSONA_KEYSTORE": filepath.Join(dir, "keystore.age"), "PERSONA_CINDERTUNNEL": pc.URL}
+		if _, _, err := ringRun(t, env, "", "devices", "name", pc.Name); err != nil {
+			t.Fatal(err)
+		}
+		return env
+	}
+	desk, lap := setup(pcs[0]), setup(pcs[1])
+	run := func(env map[string]string, args ...string) string {
+		t.Helper()
+		out, errOut, err := ringRun(t, env, "", append([]string{"devices"}, args...)...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s%s", args, err, out, errOut)
+		}
+		return out
+	}
+	if out := run(desk, "share"); !strings.Contains(out, "is off") {
+		t.Fatal(out)
+	}
+	if out, _, err := ringRun(t, lap, "", "devices", "share", "on"); err == nil || !strings.Contains(err.Error(), "no device of yours hosts") {
+		t.Fatalf("%s %v", out, err)
+	}
+	if out := run(desk, "share", "on", "--host"); !strings.Contains(out, "hosted on this device") {
+		t.Fatal(out)
+	}
+	run(lap, "share")
+	if out := run(desk, "share"); !strings.Contains(out, "Laptop") {
+		t.Fatal(out)
+	}
+	if out := run(desk); !strings.Contains(out, "Laptop (") {
+		t.Fatalf("the laptop isn't listed:\n%s", out)
+	}
+	run(desk, "leave-out", "main")
+	if out := run(desk, "export"); strings.Contains(out, `"label"`) {
+		t.Fatalf("exported a key left out:\n%s", out)
+	}
+	if out := run(desk, "export", "--key", "main"); !strings.Contains(out, `"label"`) {
+		t.Fatal("a named key wasn't exported")
+	}
+	run(desk, "share", "off")
+	if _, _, err := ringRun(t, desk, "", "devices", "share", "maybe"); err == nil {
+		t.Fatal("took a bad word")
+	}
 }

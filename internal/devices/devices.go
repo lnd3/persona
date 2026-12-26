@@ -1,7 +1,8 @@
 // Package devices holds what the owner's other devices know (D006):
 // which claims each of them signed, their names for keys, the keys they
 // watch and their unfinished timestamp proofs. Records arrive as a file
-// (Export on one device, Import on another).
+// (Export on one device, Import on another), or through cindertunnel
+// (Sharer, share.go).
 //
 // The rule everything here follows: a record from another device never
 // silences a warning on this one, because that device may be the hacked
@@ -14,6 +15,7 @@
 //	from/<id>.json   the records of another device, merged
 //	answers.json     event id -> "me" or "not-me", answered here
 //	proofs/          other devices' unfinished proofs (ots.UpgradeOlder)
+//	share.json       sharing through cindertunnel, and the keys left out
 //
 // No private key or passphrase is ever exported.
 package devices
@@ -31,6 +33,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -52,7 +55,22 @@ const (
 	maxRelays = 32
 	maxProofs = 1000
 	maxName   = 40
+	// maxStored bounds the unfinished proofs kept for all the other
+	// devices together; maxPerVia the persona installations one
+	// cindertunnel device can send for (a reinstalled one is new).
+	maxStored = 2000
+	maxPerVia = 3
 )
+
+// mu keeps this process's changes to the devices folder apart: the app
+// shares in the background while the page answers.
+var mu sync.Mutex
+
+// Refused is why another device's records weren't taken: they're at
+// fault, not this computer, so trying again won't help.
+type Refused string
+
+func (r Refused) Error() string { return "devices: " + string(r) }
 
 // ProofWait is how long another device's proof is left for that device
 // to finish before the app here does it.
@@ -105,6 +123,19 @@ type Known struct {
 	Keys     []Key     `json:"keys"`
 	Signed   []Signed  `json:"signed"`
 	Relays   []string  `json:"relays"`
+	// Via is the My devices id the records came from through
+	// cindertunnel, and ViaName its name there; "" for a file.
+	Via     string `json:"via,omitempty"`
+	ViaName string `json:"via_name,omitempty"`
+}
+
+// Shown is the device's name, with the one from My devices when they
+// differ: a device picks the first itself, and could pick another's.
+func (k Known) Shown() string {
+	if k.ViaName == "" || strings.EqualFold(k.ViaName, k.Name) {
+		return k.Name
+	}
+	return k.Name + " (" + k.ViaName + " in cindertunnel)"
 }
 
 // Store is the devices folder under persona's config folder.
@@ -167,6 +198,12 @@ func CleanName(name string) (string, error) {
 // Self is this device, given an id (and the computer's name) the first
 // time.
 func (s Store) Self() (Device, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	return s.self()
+}
+
+func (s Store) self() (Device, error) {
 	var d Device
 	err := read(s.path("self.json"), &d)
 	if !errors.Is(err, os.ErrNotExist) {
@@ -186,7 +223,9 @@ func (s Store) Self() (Device, error) {
 
 // SetName renames this device.
 func (s Store) SetName(name string) (Device, error) {
-	d, err := s.Self()
+	mu.Lock()
+	defer mu.Unlock()
+	d, err := s.self()
 	if err != nil {
 		return d, err
 	}
@@ -246,7 +285,7 @@ func CheckProof(id string, proof []byte) error { return ots.CheckPending(proof, 
 // check refuses anything malformed or over the limits. Every string in
 // it may end up on a terminal or in the page.
 func (r Records) check() error {
-	bad := func(f string, a ...any) error { return fmt.Errorf("devices: not usable: "+f, a...) }
+	bad := func(f string, a ...any) error { return Refused("not usable: " + fmt.Sprintf(f, a...)) }
 	if r.Version != Version {
 		return bad("records version %d, this persona reads %d", r.Version, Version)
 	}
@@ -300,35 +339,76 @@ type Imported struct {
 	Proofs int    `json:"proofs"`
 }
 
-// Import merges another device's records. It only adds: a later file
-// can rename keys, but never withdraws a record.
+// Import merges another device's records from a file. It only adds: a
+// later file can rename keys, but never withdraws a record.
 func (s Store) Import(in io.Reader, now time.Time) (Imported, error) {
+	return s.merge(in, now, "", "")
+}
+
+// ImportFrom is Import for records that came through cindertunnel from
+// the My devices member via, named viaName there. A member speaks only
+// for itself: once a device's records came from one member, no other
+// can add to them.
+func (s Store) ImportFrom(in io.Reader, now time.Time, via, viaName string) (Imported, error) {
+	if via == "" {
+		return Imported{}, Refused("the sender isn't known")
+	}
+	name, err := CleanName(viaName)
+	if err != nil {
+		name = "device " + via[:min(6, len(via))]
+	}
+	return s.merge(in, now, via, name)
+}
+
+func (s Store) merge(in io.Reader, now time.Time, via, viaName string) (Imported, error) {
 	raw, err := io.ReadAll(io.LimitReader(in, MaxFile+1))
 	if err != nil {
 		return Imported{}, err
 	}
 	if len(raw) > MaxFile {
-		return Imported{}, errors.New("devices: the file is too large to be persona records")
+		return Imported{}, Refused("the file is too large to be persona records")
 	}
 	var r Records
 	if err := json.Unmarshal(raw, &r); err != nil || r.Version == 0 {
-		return Imported{}, errors.New("devices: this isn't a persona records file (persona devices export makes one)")
+		return Imported{}, Refused("this isn't a persona records file (persona devices export makes one)")
 	}
 	if err := r.check(); err != nil {
 		return Imported{}, err
 	}
-	self, err := s.Self()
+	mu.Lock()
+	defer mu.Unlock()
+	self, err := s.self()
 	if err != nil {
 		return Imported{}, err
 	}
 	if r.Device.ID == self.ID {
-		return Imported{}, errors.New("devices: these are this device's own records. Import them on another device " +
+		return Imported{}, Refused("these are this device's own records. Import them on another device " +
 			"(if that one was set up by copying this persona folder, delete devices/self.json there first)")
 	}
 	file := s.path("from", r.Device.ID+".json")
 	var k Known
 	if err := read(file, &k); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Imported{}, err
+	}
+	if via != "" {
+		if k.Via != "" && k.Via != via {
+			return Imported{}, Refused(fmt.Sprintf("%s sent records for %s, which another of your devices sends. "+
+				"If cindertunnel was set up again there, remove %s from this list first", viaName, k.Shown(), k.Name))
+		}
+		all, err := s.List()
+		if err != nil {
+			return Imported{}, err
+		}
+		n := 0
+		for _, o := range all {
+			if o.Via == via && o.ID != r.Device.ID {
+				n++
+			}
+		}
+		if n >= maxPerVia {
+			return Imported{}, Refused(fmt.Sprintf("%s sent records for more than %d persona installations. Remove the old ones from this list first", viaName, maxPerVia))
+		}
+		k.Via, k.ViaName = via, viaName
 	}
 	out := Imported{Device: r.Device}
 	newer := !r.Made.Before(k.Made)
@@ -353,9 +433,13 @@ func (s Store) Import(in io.Reader, now time.Time) (Imported, error) {
 		watched += len(x.Watched)
 	}
 	if len(k.Signed) > maxSigned || len(k.Keys) > maxKeys || watched > maxWatch {
-		return Imported{}, errors.New("devices: more records than one device can share")
+		return Imported{}, Refused("more records than one device can share")
 	}
+	stored, _ := filepath.Glob(filepath.Join(s.ProofDir(), "*.ots"))
 	for _, p := range r.Pending {
+		if len(stored)+out.Proofs >= maxStored {
+			break // the device that made it still finishes it
+		}
 		added, err := ots.SaveShared(s.ProofDir(), ots.PendingProof(p))
 		if err != nil {
 			return Imported{}, err
@@ -409,6 +493,8 @@ func (s Store) List() ([]Known, error) {
 // Forget removes a device's records, named by its name or id. Answers
 // already given stay.
 func (s Store) Forget(sel string) (Device, error) {
+	mu.Lock()
+	defer mu.Unlock()
 	all, err := s.List()
 	if err != nil {
 		return Device{}, err
@@ -451,7 +537,7 @@ func (s Store) Load() (Snapshot, error) {
 	sn := Snapshot{Devices: list, by: map[string][]string{}, answers: map[string]string{}}
 	for _, k := range list {
 		for _, x := range k.Signed {
-			sn.by[x.ID] = append(sn.by[x.ID], k.Name)
+			sn.by[x.ID] = append(sn.by[x.ID], k.Shown())
 		}
 	}
 	if err := read(s.path("answers.json"), &sn.answers); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -502,6 +588,8 @@ func (s Store) Answer(id, answer string) (string, error) {
 	if answer != Mine && answer != NotMine {
 		return "", errors.New("devices: answer me or not-me")
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	sn, err := s.Load()
 	if err != nil {
 		return "", err

@@ -346,6 +346,23 @@
       <button type="submit" class="small">Save name</button>
     </div>
   </form>
+  <h2>With cindertunnel</h2>
+  <p id="share-status" class="muted small" role="status"></p>
+  <p id="share-problem" class="bad" role="alert" hidden></p>
+  <ul id="share-peers"></ul>
+  <label class="check" id="share-host-row"><input type="checkbox" id="share-host"> Host the sharing on this computer</label>
+  <p class="muted small" id="share-host-help">One of your devices hosts, and needs a cindertunnel license. The others
+    don't. All of them must be in cindertunnel's My devices.</p>
+  <div class="actions">
+    <button id="share-on" type="button">Turn on</button>
+    <button id="share-now" type="button">Share now</button>
+    <button id="share-off" type="button" class="quiet">Turn off</button>
+  </div>
+  <h2>Keys whose records are shared</h2>
+  <div id="share-keys"></div>
+  <p class="muted small">This counts for cindertunnel and for the file. Your devices learn which of your keys belong
+    together. What they have already stays there.</p>
+  <h2>With a file</h2>
   <div class="actions">
     <a id="device-export" class="button" href="/api/devices/export" download>Save this device's records</a>
     <button id="device-import" type="button">Read another device's records…</button>
@@ -354,6 +371,7 @@
   <p class="muted small">Save the file here, move it to the other device, and read it there. It links your keys
     together, so keep it private.</p>
   <p id="device-result" role="status"></p>
+  <h2>Records from your other devices</h2>
   <ul id="device-list"></ul>
   <div class="dlg-actions"><button id="devices-close" type="button" class="quiet">Close</button></div>
 </dialog>

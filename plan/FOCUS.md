@@ -5,7 +5,7 @@
 
 ---
 
-## State (2026-12-24)
+## State (2026-12-25)
 
 - **Released: v0.1.12** (published through hearth-cinderapps, live on
   solemn.network). Releases are tag-only: a `RELEASES.md` section, the
@@ -29,11 +29,12 @@
 
 ## Next
 
-0. **[[D006]]:** stage 1 ([[A025]]) is in v0.1.14, tagged here
-   2026-12-24. The user pushes it, publishes it on hearth's dev channel
-   (`release.sh publish persona v0.1.14 --dev`) and tests it on two
-   computers; then the public release. Stage 2 (cindertunnel) when the
-   user says so.
+0. **[[D006]]:** stage 1 ([[A025]]) is in v0.1.14, pushed 2026-12-25;
+   the user tests it from hearth's dev channel on two computers. Stage
+   2, sharing through cindertunnel ([[A026]]), is built and not
+   released: next is a commit and v0.1.15, for the same test with a real
+   cindertunnel license. Stage 3 (a new device's own key and grant in
+   one step) when the user says so.
 1. **NIP-65 relay lists** ([[D005]] Open): each key publishes its own
    relays; readers fetch a key's events from them. Removes the shared
    default list as a dependency.

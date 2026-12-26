@@ -106,6 +106,9 @@ type Config struct {
 	BunkerFile    string
 	PublishTo     func(ctx context.Context, relays []string, evt nostr.Event) error
 	OnSiteRequest func(site, what string)
+	// Tunnel is the local cindertunnel's address ("" for its default),
+	// for sharing with the owner's other devices (D006).
+	Tunnel string
 	// NewKey makes a key without the user's movement: tests only (the
 	// app itself always uses the movement collected through /api/mix).
 	NewKey func(purpose string) (identity.Persona, error)
@@ -132,7 +135,9 @@ type Server struct {
 	notified []string // alert event ids last reported through OnAlert
 	foreign  []foreignView
 	shared   devices.Snapshot // what the owner's other devices reported
-	foreignN []string         // foreign grant ids last reported through OnForeign
+	sharer   *devices.Sharer
+	shareNow chan struct{} // wakes RunShare
+	foreignN []string      // foreign grant ids last reported through OnForeign
 	checking bool
 	bunker   *bunker.Service
 	mixPool  *seedmix.Pool // movement for the next new key
@@ -201,7 +206,9 @@ func New(cfg Config, addr string) (*Server, string, error) {
 	}
 	sub, _ := fs.Sub(static, "static")
 	s := &Server{cfg: cfg, addr: addr, static: http.FileServerFS(sub), launch: tok, sessions: map[string]bool{},
-		keys: map[string]*keystore.Record{}, acting: keyring.Main}
+		keys: map[string]*keystore.Record{}, acting: keyring.Main, shareNow: make(chan struct{}, 1)}
+	s.sharer = &devices.Sharer{Store: s.devices(), URL: cfg.Tunnel, Entries: s.entries, Relays: cfg.Relays, Now: cfg.Now,
+		OnImport: func() { s.loadShared() }}
 	if err := s.openBunker(); err != nil {
 		return nil, "", err
 	}
@@ -319,6 +326,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleDevicesName(w, r)
 	case r.URL.Path == "/api/devices/forget" && r.Method == http.MethodPost:
 		s.handleDevicesForget(w, r)
+	case r.URL.Path == "/api/devices/share" && r.Method == http.MethodGet:
+		s.handleShareStatus(w, r)
+	case r.URL.Path == "/api/devices/share" && r.Method == http.MethodPost:
+		s.handleShare(w, r)
+	case r.URL.Path == "/api/devices/leave-out" && r.Method == http.MethodPost:
+		s.handleLeaveOut(w, r)
 	case r.URL.Path == "/api/devices/answer" && r.Method == http.MethodPost:
 		s.handleDevicesAnswer(w, r)
 	case r.URL.Path == "/api/tree" && r.Method == http.MethodGet:

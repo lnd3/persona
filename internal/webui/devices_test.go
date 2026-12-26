@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lnd3/persona/internal/attestation"
 	"github.com/lnd3/persona/internal/devices"
@@ -14,6 +15,7 @@ import (
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/ots"
 	"github.com/lnd3/persona/internal/revocation"
+	"github.com/lnd3/persona/internal/tunnel/tunneltest"
 )
 
 // laptopFile is another device's records: it says it signed ids, and
@@ -135,5 +137,63 @@ func TestDevicesExportImportOverHTTP(t *testing.T) {
 	d.cookie = nil
 	if w := d.do(http.MethodGet, "/api/devices/export", "", nil); w.Code != 403 {
 		t.Fatalf("export without a session: %d", w.Code)
+	}
+}
+
+// Sharing through cindertunnel over the page's API: the laptop's records
+// arrive by themselves, name it on the warning, and still settle nothing.
+func TestShareOverHTTP(t *testing.T) {
+	e := newEnv(t)
+	_, pcs := tunneltest.New(t, func() time.Time { return e.now }, "Desktop", "Laptop")
+	pcs[0].Licensed = true
+	e.s.sharer.URL = pcs[0].URL
+	e.login()
+	e.post("/api/create", `{"passphrase":"correct horse"}`, 200)
+	me := e.s.actingKey().Persona
+	other, _ := identity.New()
+	g, err := grant.NewGrant(me, other.PublicKey, grant.Value{Capabilities: []grant.Capability{{Can: "org.example.a"}},
+		NotBefore: e.now.Unix(), NotAfter: e.now.Unix() + 86400})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.src.publish(context.Background(), g)
+	e.s.Check(context.Background())
+
+	status := func() devices.Status {
+		t.Helper()
+		w := e.do(http.MethodGet, "/api/devices/share", "", nil)
+		if strings.Contains(w.Body.String(), "token") {
+			t.Fatal("the token reached the page")
+		}
+		var st devices.Status
+		if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	e.post("/api/devices/share", `{"do":"dance"}`, 400)
+	e.post("/api/devices/share", `{"do":"on","host":true}`, 200)
+	for i := 0; !status().On || status().Asking; i++ {
+		if i > 200 {
+			t.Fatalf("never on: %+v", status())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	pcs[1].Put(pcs[0], []byte(laptopFile(me.PublicKey, g.ID)))
+	if err := e.s.sharer.Round(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f := e.state().Foreign
+	if len(f) != 1 || f[0].Device != "laptop" || f[0].Answer != "" {
+		t.Fatalf("the warning: %+v", f)
+	}
+	e.post("/api/devices/leave-out", `{"label":"nobody"}`, 400)
+	e.post("/api/devices/leave-out", `{"label":"main","shared":"no"}`, 200)
+	if w := e.do(http.MethodGet, "/api/devices/export", "", nil); strings.Contains(w.Body.String(), me.PublicKey) {
+		t.Fatal("the file has a key that was left out")
+	}
+	e.post("/api/devices/share", `{"do":"off"}`, 200)
+	if status().On {
+		t.Fatal("still on")
 	}
 }

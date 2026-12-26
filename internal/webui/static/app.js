@@ -1293,13 +1293,22 @@ setInterval(refreshTree, 300000);
 
 function renderDevices(d) {
   $("device-name").value = d.self.name;
+  renderShare(d.share);
+  fill($("share-keys"), d.keys.map((k) => {
+    const row = el("label", undefined, "check"), box = el("input");
+    box.type = "checkbox";
+    box.checked = k.shared;
+    box.addEventListener("change", () => deviceAction("/api/devices/leave-out", { label: k.label, shared: box.checked ? "yes" : "no" }));
+    row.append(box, " " + k.label);
+    return row;
+  }));
   deviceNames = {};
   for (const x of d.devices) for (const k of x.keys) deviceNames[k.npub] = k.label + " on " + x.name;
   fill($("device-list"), d.devices.length ? d.devices.map((x) => {
     const item = li();
     item.append(el("strong", x.name), span(" · " + x.signed + " signed · records from " + ago(x.made) + " ", "muted"),
       button("Remove", () => {
-        if (window.confirm("Remove the records from " + x.name + " on this computer? Your answers stay.")) deviceAction("/api/devices/forget", { id: x.id });
+        if (window.confirm("Remove the records from " + x.name + " on this computer? Your answers stay. If it still shares through cindertunnel, they come back with its next change.")) deviceAction("/api/devices/forget", { id: x.id });
       }, "quiet small"));
     if (x.keys.length) item.append(el("div", "Keys: " + x.keys.map((k) => k.label).join(", "), "muted small"));
     if (x.relays && x.relays.join() !== state.relays.join()) item.append(el("div", "It uses other relays: " + x.relays.join(", "), "muted small"));
@@ -1307,6 +1316,47 @@ function renderDevices(d) {
   }) : [li("No records from another device yet.", "muted")]);
   if (grantsOf[state.npub || ""]) renderGrants(); // with the names
 }
+
+// renderShare shows sharing through cindertunnel.
+let shareSeen = "";
+function renderShare(sh) {
+  shareSeen = JSON.stringify(sh);
+  $("share-status").textContent = sh.asking ? "Waiting for you: open cindertunnel on this computer, go to Apps, and allow persona."
+    : sh.on ? "On" + (sh.host ? ", hosted on this computer" : "") + "." + (sh.checked ? " Last checked " + ago(sh.checked) + "." : "")
+      : "Off. If cindertunnel runs on your computers, it can carry these records between them.";
+  $("share-problem").textContent = sh.problem;
+  $("share-problem").hidden = !sh.problem;
+  fill($("share-peers"), (sh.on ? sh.peers : []).map((p) => {
+    const item = li();
+    item.append(el("strong", p.name), " " + (p.state || "hasn't been reached yet"));
+    if (p.problem) item.append(el("div", "Its records weren't taken: " + p.problem, "bad small"));
+    return item;
+  }));
+  const idle = !sh.on && !sh.asking;
+  $("share-host-row").hidden = $("share-host-help").hidden = $("share-on").hidden = !idle;
+  $("share-now").hidden = !sh.on || sh.asking;
+  $("share-off").hidden = idle;
+  $("share-off").textContent = sh.asking ? "Cancel" : "Turn off";
+}
+
+async function shareAction(what) {
+  try { renderShare(await api("/api/devices/share", { do: what, host: $("share-host").checked })); deviceResult(""); } catch (e) { deviceResult(e.message, true); }
+}
+on("share-on", "click", () => shareAction("on"));
+on("share-now", "click", () => shareAction("now"));
+on("share-off", "click", () => shareAction("off"));
+
+// While the dialog is open, follow what sharing does; redraw the lists
+// only when it changed something.
+setInterval(async () => {
+  if (!$("devices-dlg").open) return;
+  try {
+    const sh = await api("/api/devices/share");
+    if (JSON.stringify(sh) === shareSeen) return;
+    renderShare(sh);
+    if (document.activeElement !== $("device-name")) await refreshDevices();
+  } catch (_) { /* shown on the next action */ }
+}, 2000);
 
 async function refreshDevices() { renderDevices(await api("/api/devices")); }
 
@@ -1327,7 +1377,7 @@ on("devices-open", "click", async () => {
 on("devices-close", "click", () => $("devices-dlg").close());
 on("device-name-form", "submit", (ev) => {
   ev.preventDefault();
-  deviceAction("/api/devices/name", { name: $("device-name").value }, "Saved. The others see it in the next file.");
+  deviceAction("/api/devices/name", { name: $("device-name").value }, "Saved. The others see it with your next records.");
 });
 on("device-import", "click", () => $("device-file").click());
 on("device-file", "change", async () => {

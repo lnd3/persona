@@ -5,7 +5,10 @@ package webui
 // user's answer here does.
 
 import (
+	"context"
+	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,6 +45,12 @@ type deviceKeyView struct {
 	Npub  string `json:"npub"`
 }
 
+// sharedKeyView is a key here, and whether its records are shared.
+type sharedKeyView struct {
+	Label  string `json:"label"`
+	Shared bool   `json:"shared"`
+}
+
 func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 	self, err := s.devices().Self()
 	if err != nil {
@@ -54,21 +63,37 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.loadShared()
+	left, err := s.devices().LeftOut()
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	keys := []sharedKeyView{}
+	for _, e := range s.entries() {
+		if e.PubKey != "" {
+			keys = append(keys, sharedKeyView{Label: e.Label, Shared: !slices.Contains(left, e.PubKey)})
+		}
+	}
 	out := []deviceView{}
 	for _, d := range list {
-		v := deviceView{ID: d.ID, Name: d.Name, Made: d.Made.Format(time.RFC3339), Received: d.Received.Format(time.RFC3339),
+		v := deviceView{ID: d.ID, Name: d.Shown(), Made: d.Made.Format(time.RFC3339), Received: d.Received.Format(time.RFC3339),
 			Signed: len(d.Signed), Keys: []deviceKeyView{}, Relays: d.Relays}
 		for _, k := range d.Keys {
 			v.Keys = append(v.Keys, deviceKeyView{Label: k.Label, Npub: npub(k.Key)})
 		}
 		out = append(out, v)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"self": self, "devices": out})
+	writeJSON(w, http.StatusOK, map[string]any{"self": self, "devices": out, "keys": keys, "share": s.sharer.Status()})
 }
 
 // handleDevicesExport is a download: this device's records.
 func (s *Server) handleDevicesExport(w http.ResponseWriter, r *http.Request) {
-	rec, err := s.devices().Export(s.entries(), s.cfg.Relays, s.cfg.Now())
+	keys, err := s.devices().Shared(s.entries())
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	rec, err := s.devices().Export(keys, s.cfg.Relays, s.cfg.Now())
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -121,4 +146,74 @@ func (s *Server) handleDevicesAnswer(w http.ResponseWriter, r *http.Request) {
 		_, err := s.devices().Answer(v["id"], v["answer"])
 		return err
 	}, s.handleState)
+}
+
+// RunShare shares with the owner's other devices through cindertunnel,
+// every minute while that's on, until ctx ends. While it's off nothing
+// contacts cindertunnel.
+func (s *Server) RunShare(ctx context.Context) {
+	t := time.NewTimer(3 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.shareNow:
+		case <-t.C:
+		}
+		_ = s.sharer.Round(ctx) // the status keeps what went wrong
+		t.Reset(time.Minute)
+	}
+}
+
+func (s *Server) handleShareStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.sharer.Status())
+}
+
+// handleShare turns sharing on or off, or shares now. Turning on waits
+// for the user in cindertunnel, so it goes on after this answers; the
+// page follows the status.
+func (s *Server) handleShare(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Do   string `json:"do"` // on, off or now
+		Host bool   `json:"host"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	switch req.Do {
+	case "on":
+		if s.sharer.Status().Asking {
+			fail(w, http.StatusConflict, "persona is already asking: answer it in cindertunnel, under Apps")
+			return
+		}
+		go func() { _ = s.sharer.TurnOn(context.WithoutCancel(r.Context()), req.Host) }()
+		// Long enough to say at once that cindertunnel isn't there.
+		time.Sleep(300 * time.Millisecond)
+	case "off":
+		if err := s.sharer.TurnOff(r.Context()); err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	case "now":
+		select {
+		case s.shareNow <- struct{}{}:
+		default:
+		}
+	default:
+		fail(w, http.StatusBadRequest, "bad request")
+		return
+	}
+	s.handleShareStatus(w, r)
+}
+
+func (s *Server) handleLeaveOut(w http.ResponseWriter, r *http.Request) {
+	s.devicePost(w, r, func(v map[string]string) error {
+		e, ok := s.entry(v["label"])
+		if !ok {
+			return errors.New("no such key here")
+		}
+		return s.devices().LeaveOut(e.PubKey, v["shared"] != "yes")
+	}, s.handleDevices)
 }

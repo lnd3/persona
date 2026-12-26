@@ -176,5 +176,22 @@ also carries timestamps still waiting for Bitcoin, so they aren't lost
 with the computer that made them: the other device's app finishes them
 after a day (`persona devices upgrade` does it now).
 
+**With cindertunnel** on both computers they do this by themselves.
+Both must be in cindertunnel's My devices, and one hosts the sharing:
+that one needs a cindertunnel license, the others don't. In ⋮, "Your
+devices", tick "Host the sharing on this computer" on that one and
+choose "Turn on"; then turn it on on the others. Allow persona in
+cindertunnel, under Apps, each time. Or:
+
+    persona devices share on --host      # on the one with the license
+    persona devices share on             # on the others
+    persona devices share                # share now, and say how it goes
+
+The app shares every minute while it runs, and a computer that's off
+gets the records when it's back. To keep a key out of it, and out of
+the file, untick it there or run `persona devices leave-out LABEL`.
+Only one persona can use a cindertunnel: two on the same computer (in
+Windows and in WSL, say) would take each other's records.
+
 A new computer is better off with its own key and a grant (recipe 1)
 than with a copy of your identity's key.

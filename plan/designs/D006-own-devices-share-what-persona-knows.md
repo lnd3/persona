@@ -4,7 +4,7 @@ title: Own devices share what persona knows locally, over cindertunnel when it's
 status: IN_PROGRESS
 project: P001
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 description: "Claims, grants and finished proofs are on the relays, so every device sees them. What each device knows only locally (which claims it signed, key names, watch lists, unfinished timestamp proofs) stays behind, so a second device flags the owner's own grants as possibly a thief's, and a dead disk loses proofs. Share those records between the owner's own devices over cindertunnel, optionally. Private keys aren't shared: each device gets its own key and a grant."
 ---
 
@@ -85,9 +85,11 @@ report a thief's grant as "signed here" and hide it everywhere else.
 - Records go in a channel under a hosted name (`persona/records`).
   **The device that hosts the name needs a cindertunnel license**
   (cinder D036; hosting answers 402 without one). The others don't.
-- A new device gets everything once, then only additions. The payload
-  is versioned JSON that doesn't mention cindertunnel, so another
-  transport can carry it.
+- Every device gets all the records whenever they change, not only the
+  additions (changed while building, [[A026]]): they're small, merging
+  only adds, and a lost item then repairs itself. The payload is the
+  same versioned JSON as the file and doesn't mention cindertunnel, so
+  another transport can carry it.
 
 ### 5. Who is believed
 
@@ -136,10 +138,14 @@ Each is useful by itself, and each waits for the user's go-ahead.
 - **A lapsed license:** cinder cuts apps off at that point, except
   notevault and quorumwallet. Stopping is fine for persona, since
   nothing breaks without sharing.
-- **Which device hosts,** and what happens while it's off. Items should
-  wait in the queue; check that against cindertunnel.
-- **Leaving a key out for good.** `--key` chooses per file; with
-  cindertunnel it has to be a lasting setting per key.
+- **Two personas on one computer** (Windows and WSL) with one
+  cindertunnel would take each other's items. Said in the guide, not
+  prevented.
+
+Settled in stage 2 ([[A026]]): the user picks the hosting device; items
+go directly between devices, so the host may be off, and wait for a
+device that's off (tried with real cindertunnels). A key is left out by
+a lasting setting, which the file follows too.
 
 Settled in stage 1 ([[A025]]): the device that made a proof goes first,
 others after a day; "That was me" isn't shared.
@@ -157,3 +163,8 @@ cindertunnel stays the transport; the relays stay the fallback.
 2026-12-24 — Stage 1 built ([[A025]]). Building it added two rules to
 sections 2 and 5: another device's keys are never "ours", and a shared
 proof may name only known calendars.
+
+2026-12-25 — Stage 2 started by the user and built ([[A026]]). Added to
+section 5: a device speaks only for itself (its records are tied to its
+My devices id), and a new My devices group stops sharing until the user
+turns it on again.

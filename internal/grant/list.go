@@ -43,11 +43,12 @@ type ListSource interface {
 // isn't a verdict: Check judges timestamps and chains.
 type Listed struct {
 	Grant
-	Gave      bool         // me is the grantor; else the grantee
-	Accepted  bool         // the grantee's acceptance was found
-	Withdrawn bool         // withdrawn entirely
-	Partly    []Capability // capabilities withdrawn, when not entirely
-	Expired   bool
+	Gave       bool         // me is the grantor; else the grantee
+	Accepted   bool         // the grantee's acceptance was found
+	AcceptedAt time.Time    // when it says it was signed (the latest, if several)
+	Withdrawn  bool         // withdrawn entirely
+	Partly     []Capability // capabilities withdrawn, when not entirely
+	Expired    bool
 }
 
 // List finds the grants me gave and holds.
@@ -94,6 +95,9 @@ func List(ctx context.Context, src ListSource, me string, now time.Time) ([]List
 			if c.ClaimType == AcceptType && e.PubKey == l.Grantee {
 				if _, id, ok := accepts(e); ok && id == l.Event.ID {
 					l.Accepted = true
+					if at := e.CreatedAt.Time(); at.After(l.AcceptedAt) {
+						l.AcceptedAt = at
+					}
 				}
 			}
 			if c.ClaimType == WithdrawType && (e.PubKey == l.Grantee || e.PubKey == l.Grantor) {

@@ -50,6 +50,17 @@
     <ul id="foreign-list"></ul>
   </section>
 
+  <section id="asks" class="banner ask-box" hidden>
+    <h2>Another device asks for a grant</h2>
+    <p>Give it only if you asked for this there just now, and the key shown there is the same.</p>
+    <ul id="ask-list" class="requests"></ul>
+  </section>
+
+  <section id="asked" class="banner ask-box quiet" hidden>
+    <h2>Waiting for a grant</h2>
+    <ul id="asked-list" class="requests"></ul>
+  </section>
+
   <section id="requests" class="banner asking-box" tabindex="-1" hidden>
     <h2>A website is asking</h2>
     <ul id="request-list" class="requests"></ul>
@@ -170,6 +181,7 @@
         <ul id="grant-results"></ul>
         <h3>Grants held by <span class="who"></span></h3>
         <ul id="grant-up" class="gtree"></ul>
+        <button id="ask-open" type="button" class="small quiet" hidden>Ask another device for a grant…</button>
       </section>
 
       <section class="card" id="key-sites">
@@ -280,6 +292,7 @@
 <dialog id="grant-dlg" aria-labelledby="grant-title">
   <form id="grant-form" method="dialog">
     <h1 id="grant-title">Give a grant</h1>
+    <p id="grant-asked" class="ask-note" hidden></p>
     <p class="muted">Lets another key act for <span class="who"></span>, for named purposes and a limited time.
       It counts only once that key accepts, and either side can withdraw it.</p>
     <div class="fields">
@@ -292,6 +305,24 @@
     <div class="dlg-actions">
       <button type="button" class="quiet" id="grant-cancel">Cancel</button>
       <button type="submit" id="grant-submit" value="give"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="ask-dlg" aria-labelledby="ask-title">
+  <form id="ask-form" method="dialog">
+    <h1 id="ask-title">Ask another device for a grant</h1>
+    <p class="muted">Lets <span class="who"></span> act for a key that is on another of your computers, so that key
+      never has to be copied here. You give the grant there; <span class="who"></span> accepts it here by itself, if it
+      gives no more than you ask for.</p>
+    <div class="fields">
+      <label class="wide">From <select id="ask-from" required></select></label>
+    </div>
+    <div id="ask-caps" class="caps-form"></div>
+    <p id="ask-error" class="bad" role="alert" hidden></p>
+    <div class="dlg-actions">
+      <button type="button" class="quiet" id="ask-cancel">Cancel</button>
+      <button type="submit" id="ask-submit" value="ask">Ask</button>
     </div>
   </form>
 </dialog>

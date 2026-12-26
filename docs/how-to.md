@@ -1,6 +1,6 @@
 # How to
 
-Four common tasks. Each works in the app or from the command line;
+Five common tasks. Each works in the app or from the command line;
 `persona help` lists every command.
 
 ## 1. A publisher identity with one build key per product
@@ -193,5 +193,42 @@ the file, untick it there or run `persona devices leave-out LABEL`.
 Only one persona can use a cindertunnel: two on the same computer (in
 Windows and in WSL, say) would take each other's records.
 
-A new computer is better off with its own key and a grant (recipe 1)
-than with a copy of your identity's key.
+### A new computer gets its own key
+
+Don't copy your identity's key to a new computer. Give that computer a
+key of its own and a grant: if it's lost, you withdraw one grant instead
+of replacing the identity.
+
+Once the new computer has the other one's records (above), it can ask
+for the grant itself:
+
+1. **On the new computer:** "New identity", and under "Under" pick the
+   identity on the other device. Say what the new key may do, and make
+   it. For a key that's there already: "Ask another device for a
+   grant…", below the grants it holds.
+2. **On the computer with the identity:** the request appears at the
+   top. Check that the key is the one shown on the new computer, choose
+   "Look at the grant…", and sign it. You can give less than was asked.
+3. The new computer finds the grant and accepts it by itself, once its
+   key is unlocked. If the grant gives more than was asked for, it
+   leaves that to you.
+
+With cindertunnel the request goes by itself; otherwise save the new
+computer's records and read them on the other one. The grant comes back
+over the relays. **Decline a request you didn't just make:** the
+computer it came from may be in someone else's hands.
+
+On a build machine, without the app:
+
+    persona keys new persona-builds --utility
+    persona devices ask persona-builds --from cinderapps \
+      --can org.cinderapps.hearth.software.release:app=persona
+    persona devices export --out builds.json
+
+On the computer with the identity:
+
+    persona devices import builds.json
+    persona devices asks
+    persona devices give ID
+
+And back on the build machine: `persona devices accept`.

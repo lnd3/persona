@@ -29,12 +29,11 @@
 
 ## Next
 
-0. **[[D006]]:** stage 1 ([[A025]]) is in v0.1.14, pushed 2026-12-25;
-   the user tests it from hearth's dev channel on two computers. Stage
-   2, sharing through cindertunnel ([[A026]]), is in
-   v0.1.15, tagged 2026-12-26; it needs the same test with a real
-   cindertunnel license. Stage 3 (a new device's own key and grant in
-   one step) when the user says so.
+0. **[[D006]]:** all three stages are built. Stage 1 ([[A025]]) is in
+   v0.1.14; stage 2 ([[A026]]) in v0.1.15, pushed 2026-12-26;
+   stage 3 ([[A027]], a new
+   device's own key and grant in one step) isn't committed or released.
+   Left: the user's test on two computers, with a cindertunnel license.
 1. **NIP-65 relay lists** ([[D005]] Open): each key publishes its own
    relays; readers fetch a key's events from them. Removes the shared
    default list as a dependency.

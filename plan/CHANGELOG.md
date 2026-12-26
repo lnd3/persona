@@ -28,3 +28,4 @@ Format: `YYYY-MM-DD | ID | old_status → new_status | note`
 2026-12-24 | D006 | IDEA → IN_PROGRESS | Stage 1 started by the user
 2026-12-24 | A025 | NEW → DONE | Own devices share records through a file; the watch names the device; only the user's answer clears a warning
 2026-12-25 | A026 | NEW → DONE | Own devices share records through cindertunnel (D006 stage 2); not released yet
+2026-12-26 | A027 | NEW → DONE | A new device makes its own key and asks another for its grant (D006 stage 3); not released yet

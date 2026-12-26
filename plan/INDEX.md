@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-26 01:16:32 UTC*
+*Last updated: 2026-12-26 01:34:42 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -65,6 +65,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [A024](actions/A024-ots-upgrade-says-when-it-fails.md) | persona ots upgrade says when a calendar or publish fails, and exits non-zero | DONE | D002 | TBD |
 | [A025](actions/A025-devices-share-records-through-a-file.md) | Own devices share records through a file, and the watch says which device signed (D006 stage 1) | DONE | D006 | TBD |
 | [A026](actions/A026-own-devices-share-through-cindertunnel.md) | Own devices share records through cindertunnel (D006 stage 2) | DONE | D006 | TBD |
+| [A027](actions/A027-ask-another-device-for-a-grant.md) | A new device's own key and grant in one step (D006 stage 3) | DONE | D006 | TBD |
 
 ---
 

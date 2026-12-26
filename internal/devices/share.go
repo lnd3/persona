@@ -46,12 +46,15 @@ const (
 	strangerWait = time.Hour
 	// askWait is how long the user has to answer in cindertunnel.
 	askWait = 10 * time.Minute
+	// reads goes up when this persona reads more of the records than the
+	// last did, so it asks for them again: 2 reads grant requests.
+	reads = 2
 )
 
 // ask is the message for "send me all your records": from a device that
 // turns sharing on, or reads a newer record format than before.
 type ask struct {
-	Ask int `json:"persona_ask"` // the record version it reads
+	Ask int `json:"persona_ask"` // reads, above; any number is answered
 }
 
 // sharing is share.json. Token lets whoever reads it use persona's
@@ -480,12 +483,12 @@ func (s *Sharer) send(ctx context.Context, c tunnel.Client, d tunnel.Devices, x 
 		if out[p.AskItem].State == tunnel.Delivered {
 			p.AskItem = "" // cindertunnel forgets it after a week; it did arrive
 		}
-		if p.Asked != Version || (p.AskItem != "" && lost(out, p.AskItem, friend) && s.Now().Sub(p.Sent) >= retryAfter) {
-			raw, _ := json.Marshal(ask{Version})
+		if p.Asked != reads || (p.AskItem != "" && lost(out, p.AskItem, friend) && s.Now().Sub(p.Sent) >= retryAfter) {
+			raw, _ := json.Marshal(ask{reads})
 			if p.AskItem, err = c.Send(ctx, friend, raw); err != nil {
 				return states, sendProblem(err)
 			}
-			p.Asked = Version
+			p.Asked = reads
 		}
 		waiting, failed, why := false, false, ""
 		for _, id := range p.Items {

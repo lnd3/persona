@@ -109,6 +109,7 @@ func (s *Server) handleDevicesImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.loadShared()
+	s.wakeShare()
 	writeJSON(w, http.StatusOK, got)
 }
 
@@ -150,18 +151,23 @@ func (s *Server) handleDevicesAnswer(w http.ResponseWriter, r *http.Request) {
 
 // RunShare shares with the owner's other devices through cindertunnel,
 // every minute while that's on, until ctx ends. While it's off nothing
-// contacts cindertunnel.
+// contacts cindertunnel. Each time it also looks for answers to the
+// grants asked for, which need no cindertunnel.
 func (s *Server) RunShare(ctx context.Context) {
 	t := time.NewTimer(3 * time.Second)
 	defer t.Stop()
 	for {
+		woken := false
 		select {
 		case <-ctx.Done():
 			return
 		case <-s.shareNow:
+			woken = true
 		case <-t.C:
 		}
+		got := s.imports.Load()
 		_ = s.sharer.Round(ctx) // the status keeps what went wrong
+		s.checkRequests(ctx, woken || s.imports.Load() != got)
 		t.Reset(time.Minute)
 	}
 }
@@ -197,10 +203,7 @@ func (s *Server) handleShare(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "now":
-		select {
-		case s.shareNow <- struct{}{}:
-		default:
-		}
+		s.wakeShare()
 	default:
 		fail(w, http.StatusBadRequest, "bad request")
 		return

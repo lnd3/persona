@@ -227,6 +227,10 @@ func (a *app) runUI(c *common, addr string, openBrowser, useTray bool, every tim
 				log.Printf("no desktop notification available; the alert shows in the app")
 			}
 		},
+		OnRequest: func(device string) {
+			log.Printf("%s asks for a grant", device)
+			tray.Notify("persona: "+device+" asks for a grant", "Open persona to look at it. If you didn't just ask for it there, decline.")
+		},
 		OnSiteRequest: func(site, what string) {
 			log.Printf("website request: %s %s", site, what)
 			tray.Notify("persona: "+site, what+". Open persona to answer.")

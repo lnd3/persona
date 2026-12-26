@@ -138,6 +138,9 @@ type stateResp struct {
 	IdleMin    int           `json:"idle_minutes"`
 	Relays     []string      `json:"relays"`
 	Advice     []string      `json:"advice,omitempty"`
+	Asking     []askingView  `json:"asking"`  // other devices want a grant from a key here
+	Asked      []askedView   `json:"asked"`   // what this device waits for
+	Sharing    bool          `json:"sharing"` // through cindertunnel
 }
 
 // foreignView is a grant signed by one of your keys that this computer
@@ -156,6 +159,8 @@ type foreignView struct {
 func (s *Server) state() stateResp {
 	entries := s.entries()
 	watched, _ := s.watchedKeys()
+	asking, asked := s.requestViews(entries)
+	sharing := s.sharer.Status().On
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.keys[s.acting]; !ok && !slices.ContainsFunc(entries, func(e keyring.Entry) bool { return e.Label == s.acting }) {
@@ -164,7 +169,7 @@ func (s *Server) state() stateResp {
 	st := stateResp{Version: s.cfg.Version, Keystore: s.cfg.Keystore.Path, Exists: len(entries) > 0,
 		Acting: s.acting, WatchErr: s.watchErr, Checking: s.checking, Relays: s.cfg.Relays,
 		EveryMin: int(s.cfg.WatchEvery / time.Minute), IdleMin: int(s.cfg.Idle / time.Minute),
-		Watched: []string{}, Keys: []keyView{}, Foreign: []foreignView{}}
+		Watched: []string{}, Keys: []keyView{}, Foreign: []foreignView{}, Asking: asking, Asked: asked, Sharing: sharing}
 	for _, f := range s.foreign {
 		f.Device, f.Answer = s.shared.By(f.EventID), s.shared.Answered(f.EventID)
 		if f.Answer != devices.Mine {
@@ -259,6 +264,9 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 			Days  int      `json:"days"`
 			Label string   `json:"label"`
 		} `json:"grant"`
+		// Ask is the npub of a key on another device: the new key asks
+		// it for Grant, instead of getting it from Under here (D006).
+		Ask string `json:"ask"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		fail(w, http.StatusBadRequest, "bad request")
@@ -307,6 +315,19 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var ask devices.Request
+	if req.Ask != "" {
+		if req.Under != "" || req.Grant == nil {
+			fail(w, http.StatusBadRequest, "say what the key may do for the key you ask")
+			return
+		}
+		var err error
+		// Checked with a stand-in for the key that isn't made yet.
+		if ask, err = s.newRequest(strings.Repeat("0", 64), req.Ask, req.Grant.Can, req.Grant.Days, req.Grant.Label); err != nil {
+			fail(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "devices: "))
+			return
+		}
+	}
 	if req.SameAs != "" {
 		e, ok := s.entry(req.SameAs)
 		if !ok {
@@ -320,7 +341,7 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	purpose := identity.PurposeIdentity
-	if req.Under != "" {
+	if req.Under != "" || req.Ask != "" {
 		purpose = identity.PurposeUtility
 	}
 	p, err := s.newPersona(purpose)
@@ -346,6 +367,14 @@ func (s *Server) handleNewKey(w http.ResponseWriter, r *http.Request) {
 			fail(w, code, "the key "+e.Label+" is made, but its grant isn't: "+err.Error()+". Give it again with Give a grant.")
 			return
 		}
+	}
+	if req.Ask != "" {
+		ask.Key = rec.Persona.PublicKey
+		if err := s.devices().Ask(ask); err != nil {
+			fail(w, http.StatusBadRequest, "the key "+e.Label+" is made, but nothing was asked for: "+strings.TrimPrefix(err.Error(), "devices: "))
+			return
+		}
+		s.wakeShare()
 	}
 	s.handleState(w, r)
 }
@@ -496,6 +525,7 @@ func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 		opened++
 	}
+	s.wakeShare() // a grant may be waiting for this key to accept it
 	if opened == 0 {
 		fail(w, http.StatusForbidden, "wrong passphrase")
 		return
@@ -668,6 +698,8 @@ func (s *Server) handleGrant(w http.ResponseWriter, r *http.Request) {
 		Can   []string `json:"can"`
 		Days  int      `json:"days"`
 		Label string   `json:"label"`
+		// Request is the request of another device this answers (its ref).
+		Request string `json:"request"`
 	}
 	if err := readJSON(r, &req); err != nil {
 		fail(w, http.StatusBadRequest, "bad request")
@@ -702,10 +734,21 @@ func (s *Server) handleGrant(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "grant to: a key's name here, or an npub")
 		return
 	}
+	if req.Request != "" {
+		if err := s.asking(req.Request, key.Persona.PublicKey, grantee); err != nil {
+			fail(w, http.StatusConflict, err.Error())
+			return
+		}
+	}
 	out, code, err := s.give(r.Context(), from, key, grantee, local, localKey, v)
 	if err != nil {
 		fail(w, code, err.Error())
 		return
+	}
+	if req.Request != "" {
+		// The grant is out either way; at worst the request shows again.
+		_ = s.devices().Settle(req.Request, devices.Given)
+		s.wakeShare()
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -811,6 +854,7 @@ func (s *Server) handleGrantAccept(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	s.wakeShare() // it may be one this device asked for
 	writeJSON(w, http.StatusOK, map[string]any{"accept": pv})
 }
 

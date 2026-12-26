@@ -4,7 +4,7 @@ title: Own devices share what persona knows locally, over cindertunnel when it's
 status: IN_PROGRESS
 project: P001
 created: 2026-12-24
-updated: 2026-12-25
+updated: 2026-12-26
 description: "Claims, grants and finished proofs are on the relays, so every device sees them. What each device knows only locally (which claims it signed, key names, watch lists, unfinished timestamp proofs) stays behind, so a second device flags the owner's own grants as possibly a thief's, and a dead disk loses proofs. Share those records between the owner's own devices over cindertunnel, optionally. Private keys aren't shared: each device gets its own key and a grant."
 ---
 
@@ -142,6 +142,10 @@ Each is useful by itself, and each waits for the user's go-ahead.
   cindertunnel would take each other's items. Said in the guide, not
   prevented.
 
+Settled in stage 3 ([[A027]]): a request for a grant travels in the
+records and the answer is the grant on the relays; the asking device
+accepts by itself only what it asked for, or less.
+
 Settled in stage 2 ([[A026]]): the user picks the hosting device; items
 go directly between devices, so the host may be off, and wait for a
 device that's off (tried with real cindertunnels). A key is left out by
@@ -168,3 +172,6 @@ proof may name only known calendars.
 section 5: a device speaks only for itself (its records are tied to its
 My devices id), and a new My devices group stops sharing until the user
 turns it on again.
+
+2026-12-26 — Stage 3 started by the user and built ([[A027]]). All three
+stages are built; the test on two real computers is left.

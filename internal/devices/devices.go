@@ -16,6 +16,7 @@
 //	answers.json     event id -> "me" or "not-me", answered here
 //	proofs/          other devices' unfinished proofs (ots.UpgradeOlder)
 //	share.json       sharing through cindertunnel, and the keys left out
+//	requests.json    grants asked for (request.go)
 //
 // No private key or passphrase is ever exported.
 package devices
@@ -113,6 +114,10 @@ type Records struct {
 	Signed  []Signed  `json:"signed"`
 	Pending []Proof   `json:"pending"`
 	Relays  []string  `json:"relays"`
+	// Grants this device asks the others for, and which of theirs the
+	// user declined on it (request.go). Older personas skip both.
+	Requests []Request `json:"requests,omitempty"`
+	Declined []string  `json:"declined,omitempty"`
 }
 
 // Known is what's stored about another device.
@@ -123,6 +128,9 @@ type Known struct {
 	Keys     []Key     `json:"keys"`
 	Signed   []Signed  `json:"signed"`
 	Relays   []string  `json:"relays"`
+	// Requests and Declined are the newest records'.
+	Requests []Request `json:"requests,omitempty"`
+	Declined []string  `json:"declined,omitempty"`
 	// Via is the My devices id the records came from through
 	// cindertunnel, and ViaName its name there; "" for a file.
 	Via     string `json:"via,omitempty"`
@@ -275,6 +283,9 @@ func (s Store) Export(entries []keyring.Entry, relays []string, now time.Time) (
 		}
 	}
 	sort.Slice(out.Signed, func(i, j int) bool { return out.Signed[i].ID < out.Signed[j].ID })
+	if err := s.addRequests(&out); err != nil {
+		return Records{}, err
+	}
 	return out, out.check()
 }
 
@@ -320,6 +331,9 @@ func (r Records) check() error {
 	}
 	if len(r.Keys) > maxKeys || watched > maxWatch || len(r.Signed) > maxSigned || len(r.Pending) > maxProofs || len(r.Relays) > maxRelays {
 		return bad("more records than one device can share")
+	}
+	if err := r.checkRequests(); err != nil {
+		return bad("%v", err)
 	}
 	for _, p := range r.Pending {
 		if !hex64.MatchString(p.ID) {
@@ -413,7 +427,7 @@ func (s Store) merge(in io.Reader, now time.Time, via, viaName string) (Imported
 	out := Imported{Device: r.Device}
 	newer := !r.Made.Before(k.Made)
 	if newer {
-		k.Device, k.Made, k.Relays = r.Device, r.Made, r.Relays
+		k.Device, k.Made, k.Relays, k.Requests, k.Declined = r.Device, r.Made, r.Relays, r.Requests, r.Declined
 	}
 	k.Received = now.UTC().Truncate(time.Second)
 	k.Keys = mergeKeys(k.Keys, r.Keys, newer)

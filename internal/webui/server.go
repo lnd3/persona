@@ -38,6 +38,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -86,6 +87,9 @@ type Config struct {
 	// OnForeign is called when a check finds grants signed by your keys
 	// that this computer didn't sign, n of them, newly in this run.
 	OnForeign func(n int)
+	// OnRequest is told when another of the owner's devices asks for a
+	// grant from a key here, once per request in this run.
+	OnRequest func(device string)
 	// Events is where grants are read (relays by default; tests swap
 	// it). Publish sends an event to the relays and Stamp asks the
 	// OpenTimestamps calendars for a proof (tests swap both).
@@ -137,11 +141,16 @@ type Server struct {
 	shared   devices.Snapshot // what the owner's other devices reported
 	sharer   *devices.Sharer
 	shareNow chan struct{} // wakes RunShare
-	foreignN []string      // foreign grant ids last reported through OnForeign
-	checking bool
-	bunker   *bunker.Service
-	mixPool  *seedmix.Pool // movement for the next new key
-	mixToken string
+	// Grants asked for (requests.go). Only RunShare touches the last two.
+	imports    atomic.Int64 // rounds that took in records
+	reqStates  map[string]reqState
+	reqTold    []string
+	reqChecked time.Time
+	foreignN   []string // foreign grant ids last reported through OnForeign
+	checking   bool
+	bunker     *bunker.Service
+	mixPool    *seedmix.Pool // movement for the next new key
+	mixToken   string
 }
 
 // New makes a server for addr (127.0.0.1:port) and returns it with the
@@ -206,9 +215,9 @@ func New(cfg Config, addr string) (*Server, string, error) {
 	}
 	sub, _ := fs.Sub(static, "static")
 	s := &Server{cfg: cfg, addr: addr, static: http.FileServerFS(sub), launch: tok, sessions: map[string]bool{},
-		keys: map[string]*keystore.Record{}, acting: keyring.Main, shareNow: make(chan struct{}, 1)}
+		keys: map[string]*keystore.Record{}, acting: keyring.Main, shareNow: make(chan struct{}, 1), reqStates: map[string]reqState{}}
 	s.sharer = &devices.Sharer{Store: s.devices(), URL: cfg.Tunnel, Entries: s.entries, Relays: cfg.Relays, Now: cfg.Now,
-		OnImport: func() { s.loadShared() }}
+		OnImport: func() { s.loadShared(); s.imports.Add(1) }}
 	if err := s.openBunker(); err != nil {
 		return nil, "", err
 	}
@@ -332,6 +341,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleShare(w, r)
 	case r.URL.Path == "/api/devices/leave-out" && r.Method == http.MethodPost:
 		s.handleLeaveOut(w, r)
+	case r.URL.Path == "/api/devices/ask" && r.Method == http.MethodPost:
+		s.handleAsk(w, r)
+	case r.URL.Path == "/api/devices/unask" && r.Method == http.MethodPost:
+		s.handleUnask(w, r)
+	case r.URL.Path == "/api/devices/decline" && r.Method == http.MethodPost:
+		s.handleDecline(w, r)
 	case r.URL.Path == "/api/devices/answer" && r.Method == http.MethodPost:
 		s.handleDevicesAnswer(w, r)
 	case r.URL.Path == "/api/tree" && r.Method == http.MethodGet:

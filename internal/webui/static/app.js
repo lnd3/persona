@@ -132,6 +132,7 @@ function render(st) {
 
   renderKeyCard(st);
   renderWatch(st);
+  renderAsks(st);
   renderTree();
   fill($("grant-to-list"), st.keys.filter((k) => k.label !== st.acting).map((k) => {
     const o = el("option");
@@ -341,7 +342,7 @@ function subtree(k, children, seen, depth) {
     if (g.from_label) continue;
     const item = li();
     const row = el("div", null, "node held");
-    row.append(span("holds from " + short(g.from) + ": " + (g.label || g.capabilities.join(", ") || "nothing left")), grantChip(g));
+    row.append(span("holds from " + keyName(null, g.from) + ": " + (g.label || g.capabilities.join(", ") || "nothing left")), grantChip(g));
     item.append(row);
     ul.append(item);
   }
@@ -568,7 +569,7 @@ async function grantAction(path, body, question) {
   }
 }
 
-// ---- What a key may do: the form both dialogs share ----
+// ---- What a key may do: the form the dialogs share ----
 
 const RELEASE = "org.cinderapps.hearth.software.release";
 const GRANT_ON = "network.solemn.core.grant";
@@ -619,7 +620,32 @@ function capsForm(box, prefix) {
       if (!can.length) throw new Error("Say what the key may do: at least one permission.");
       return { can, days: Number(days.value), label: name.value.trim() };
     },
-    reset() { app.value = ""; name.value = ""; text.value = ""; },
+    reset() {
+      app.value = ""; name.value = ""; text.value = "";
+      relBox.checked = true; onBox.checked = otherBox.checked = false;
+      app.disabled = false; text.hidden = true;
+      days.value = "90";
+      days.querySelectorAll("option[data-asked]").forEach((o) => o.remove());
+    },
+    // set fills in what another device asked for. Every permission ends
+    // up somewhere in sight.
+    set(can, forDays, label) {
+      this.reset();
+      const rel = can.filter((c) => c.startsWith(RELEASE + ":app=") && !c.includes(","));
+      const rest = can.filter((c) => c !== rel[0] && c !== GRANT_ON);
+      relBox.checked = rel.length > 0;
+      app.disabled = !relBox.checked;
+      app.value = rel.length ? rel[0].slice((RELEASE + ":app=").length) : "";
+      onBox.checked = can.includes(GRANT_ON);
+      otherBox.checked = rest.length > 0;
+      text.hidden = !otherBox.checked;
+      text.value = rest.join("\n");
+      if (![...days.options].some((o) => o.value === String(forDays))) {
+        const o = el("option", forDays + " days"); o.value = String(forDays); o.dataset.asked = "1"; days.append(o);
+      }
+      days.value = String(forDays);
+      name.value = label;
+    },
   };
 }
 
@@ -637,6 +663,10 @@ function openNewKey(under) {
     const o = el("option", k.label + (k.unlocked ? "" : " (locked)"));
     o.value = k.label;
     return o;
+  }), ...otherKeys().map((k) => {
+    const o = el("option", k.name + " (ask there)");
+    o.value = "ask:" + k.npub;
+    return o;
   })]);
   $("nk-under").value = under || "";
   $("nk-label").value = "";
@@ -649,14 +679,20 @@ function openNewKey(under) {
   startMix();
 }
 
-function nkParent() { return $("nk-under").value; }
+// What the new key goes under: a key here, or (asked) one on another device.
+function nkParent() { return $("nk-under").value.startsWith("ask:") ? "" : $("nk-under").value; }
+function nkAsk() { return $("nk-under").value.startsWith("ask:") ? $("nk-under").value.slice(4) : ""; }
 
 function updateNewKey() {
   const parent = nkParent();
-  const utility = parent !== "";
+  const asked = nkAsk(), askedName = deviceNames[asked];
+  const utility = parent !== "" || asked !== "";
   const sameAs = parent || "main";
-  $("newkey-title").textContent = utility ? "New key under " + parent : "New identity";
-  $("newkey-intro").textContent = utility
+  $("newkey-title").textContent = asked ? "New key for " + askedName : utility ? "New key under " + parent : "New identity";
+  $("newkey-intro").textContent = asked
+    ? "A key of this computer's own that may act for " + askedName + ", so that key isn't copied here. You give the grant " +
+      "on the other device; the new key accepts it here by itself, if it gives no more than you ask for."
+    : utility
     ? "A key that may act for " + parent + " for named purposes and a limited time, such as a build machine's key. Making it gives the grant too."
     : "An identity speaks for a person or an organisation: a company, a project, a pseudonym. It can give grants of its own. To put it under another key later, give it a grant.";
   $("nk-caps-step").hidden = !utility;
@@ -668,7 +704,7 @@ function updateNewKey() {
   $("nk-pass2").required = own;
   const submit = $("nk-submit");
   submit.disabled = !nkReady;
-  submit.textContent = !nkReady ? "Move in the box first" : utility ? "Make key and sign the grant as " + parent : "Make identity";
+  submit.textContent = !nkReady ? "Move in the box first" : asked ? "Make key and ask for the grant" : utility ? "Make key and sign the grant as " + parent : "Make identity";
 }
 
 // startMix collects movement in the dialog's box from the moment it
@@ -725,15 +761,16 @@ on("newkey-form", "submit", async (ev) => {
   const own = document.querySelector("input[name=nk-pp]:checked").value === "own";
   const pass = $("nk-pass").value;
   if (own && pass !== $("nk-pass2").value) { showDlgError("The two passphrases differ."); return; }
-  const under = nkParent();
+  const under = nkParent(), ask = nkAsk();
   const body = { label: $("nk-label").value.trim(), passphrase: pass };
   if (!own) body.same_as = under || "main";
   try {
     if (under) { body.under = under; body.grant = nkCaps.get(); }
+    if (ask) { body.ask = ask; body.grant = nkCaps.get(); }
   } catch (e) { showDlgError(e.message); return; }
   const submit = $("nk-submit");
   submit.disabled = true;
-  submit.textContent = under ? "Making the key and signing its grant…" : "Making the identity…";
+  submit.textContent = ask ? "Making the key…" : under ? "Making the key and signing its grant…" : "Making the identity…";
   try {
     const st = await api("/api/keys/new", body);
     nkAbort = null;
@@ -772,13 +809,21 @@ $("newkey-dlg").addEventListener("close", () => {
 
 const grantCaps = capsForm($("grant-caps"), "gc");
 
-on("give", "click", () => {
-  $("grant-to").value = "";
+let answering = null; // the other device's request the dialog answers
+
+function openGrant(q) {
+  answering = q;
+  $("grant-to").value = q ? q.npub : "";
+  $("grant-to").readOnly = !!q;
   grantCaps.reset();
+  if (q) grantCaps.set(q.can, q.days, q.name);
+  $("grant-asked").hidden = !q;
+  $("grant-asked").textContent = q ? q.device + " asked for this, for its key " + q.label + ". Compare the key below with the one shown there. You can give less than it asks for; more has to be accepted there by hand." : "";
   $("grant-submit").textContent = "Sign as " + state.acting;
   $("grant-dlg").showModal();
-  $("grant-to").focus();
-});
+  (q ? $("grant-cancel") : $("grant-to")).focus();
+}
+on("give", "click", () => openGrant(null));
 on("grant-cancel", "click", () => $("grant-dlg").close());
 
 on("grant-form", "submit", async (ev) => {
@@ -789,7 +834,9 @@ on("grant-form", "submit", async (ev) => {
   submit.disabled = true;
   const list = $("grant-results");
   try {
-    const r = await api("/api/grant", { to: $("grant-to").value.trim(), can: v.can, days: v.days, label: v.label });
+    const r = await api("/api/grant", { to: $("grant-to").value.trim(), can: v.can, days: v.days, label: v.label,
+      request: answering ? answering.ref : "" });
+    if (answering) refreshState();
     $("grant-dlg").close();
     showError("");
     fill(list, ["grant", "accept"].filter((k) => r[k]).map((k) => published(k, r[k])));
@@ -798,6 +845,101 @@ on("grant-form", "submit", async (ev) => {
     window.alert(e.message);
   } finally {
     submit.disabled = false;
+  }
+});
+
+// ---- Asking another of your devices for a grant, and answering ----
+
+// otherKeys are the keys your other devices hold that aren't here.
+function otherKeys() {
+  const here = state.keys.map((k) => k.npub);
+  return Object.keys(deviceNames).filter((n) => !here.includes(n)).map((npub) => ({ npub, name: deviceNames[npub] }))
+    .sort((a, b) => a.name < b.name ? -1 : 1);
+}
+
+function wants(q) {
+  const ul = el("ul", null, "caps");
+  fill(ul, q.can.map((c) => li("may: " + c)));
+  return ul;
+}
+
+let asksSeen = "";
+function renderAsks(st) {
+  $("ask-open").hidden = !otherKeys().length || !st.npub;
+  const now = JSON.stringify([st.asking, st.asked, st.sharing, st.keys]);
+  if (now === asksSeen) return; // don't move buttons about under the mouse
+  const before = asksSeen ? JSON.parse(asksSeen)[1].map((q) => q.id) : [];
+  asksSeen = now;
+  $("asks").hidden = !st.asking.length;
+  fill($("ask-list"), st.asking.map((q) => {
+    const item = li();
+    item.append(el("strong", q.device), " asks " + q.from + " for a grant to its key " + q.label + ", for " + q.days + " days, " + ago(q.made) + ":",
+      wants(q), el("code", q.npub, "wide"),
+      button("Look at the grant…", () => reviewAsk(q)),
+      button("Decline", () => askAction("/api/devices/decline", { ref: q.ref }), "quiet small"));
+    return item;
+  }));
+  $("asked").hidden = !st.asked.length;
+  fill($("asked-list"), st.asked.map((q) => {
+    const item = li();
+    item.append(el("strong", q.label), " asks for a grant from " + q.from + ", " + ago(q.made) + ".", wants(q), el("code", q.npub, "wide"),
+      el("div", askedText(q, st), q.declined || q.state === "differs" ? "bad" : "muted"));
+    if (q.state === "differs") item.append(button("Look at it", () => actAs(q.label)));
+    item.append(button("Stop asking", () => askAction("/api/devices/unask", { id: q.id }), "quiet small"));
+    return item;
+  }));
+  if (before.some((id) => !st.asked.some((q) => q.id === id))) { refreshGrants(); refreshTree(); } // answered
+}
+
+function askedText(q, st) {
+  if (q.state === "locked") return "The grant is given. Unlock " + q.label + " and it's accepted.";
+  if (q.state === "differs") return "A grant came, but it isn't what you asked for: " + q.why + ". Look under \"Grants held by " + q.label + "\", and accept it there if you want it.";
+  if (q.declined) return q.declined + " says you declined it there.";
+  if (q.why) return "Still waiting: " + q.why;
+  return st.sharing ? "Sent through cindertunnel. Open persona on the other device and give it there."
+    : "To send it: ⋮, \"Your devices\", save this device's records and read them on the other device. The grant comes back by itself.";
+}
+
+async function askAction(path, body) {
+  try { render(await api(path, body)); showError(""); } catch (e) { showError(e.message); }
+}
+
+// reviewAsk opens the grant dialog filled in, as the key that's asked.
+async function reviewAsk(q) {
+  await actAs(q.from);
+  if (state.acting !== q.from) return;
+  if (!state.unlocked) {
+    showError("Unlock " + q.from + " first: it signs the grant.");
+    $("unlock-pass").focus();
+    return;
+  }
+  openGrant(q);
+}
+
+const askCaps = capsForm($("ask-caps"), "ak");
+on("ask-open", "click", () => {
+  fill($("ask-from"), otherKeys().map((k) => {
+    const o = el("option", k.name);
+    o.value = k.npub;
+    return o;
+  }));
+  askCaps.reset();
+  $("ask-error").hidden = true;
+  $("ask-dlg").showModal();
+  $("ask-from").focus();
+});
+on("ask-cancel", "click", () => $("ask-dlg").close());
+on("ask-form", "submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    const v = askCaps.get();
+    render(await api("/api/devices/ask", { label: state.acting, from: $("ask-from").value, can: v.can, days: v.days, name: v.label }));
+    $("ask-dlg").close();
+    showError("");
+    window.scrollTo(0, 0);
+  } catch (e) {
+    $("ask-error").textContent = e.message;
+    $("ask-error").hidden = false;
   }
 });
 
@@ -1288,6 +1430,9 @@ refreshState().then(() => { refreshDevices().catch(() => {}); refreshGrants(); r
 setInterval(refreshSites, 2000);
 setInterval(refreshState, 30000);
 setInterval(refreshTree, 300000);
+// Follow a request more closely, and learn of keys on other devices.
+setInterval(() => { if (state && state.asked.length) refreshState(); }, 5000);
+setInterval(() => { if (state && state.exists && !$("devices-dlg").open) refreshDevices().catch(() => {}); }, 60000);
 
 // ---- Your other devices ----
 
@@ -1302,6 +1447,7 @@ function renderDevices(d) {
     row.append(box, " " + k.label);
     return row;
   }));
+  const knew = JSON.stringify(deviceNames);
   deviceNames = {};
   for (const x of d.devices) for (const k of x.keys) deviceNames[k.npub] = k.label + " on " + x.name;
   fill($("device-list"), d.devices.length ? d.devices.map((x) => {
@@ -1314,7 +1460,11 @@ function renderDevices(d) {
     if (x.relays && x.relays.join() !== state.relays.join()) item.append(el("div", "It uses other relays: " + x.relays.join(", "), "muted small"));
     return item;
   }) : [li("No records from another device yet.", "muted")]);
-  if (grantsOf[state.npub || ""]) renderGrants(); // with the names
+  if (knew !== JSON.stringify(deviceNames)) { // show the names
+    renderTree();
+    if (grantsOf[state.npub || ""]) renderGrants();
+  }
+  $("ask-open").hidden = !otherKeys().length || !state.npub;
 }
 
 // renderShare shows sharing through cindertunnel.

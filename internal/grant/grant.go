@@ -153,7 +153,8 @@ type Value struct {
 	Label        string       `json:"label,omitempty"`
 }
 
-func (v Value) validate() error {
+// Validate checks v against the limits every grant has to keep.
+func (v Value) Validate() error {
 	if len(v.Capabilities) == 0 {
 		return errors.New("grant: at least one capability")
 	}
@@ -191,7 +192,7 @@ func (v Value) Has(c Capability) bool {
 
 // NewGrant signs a grant from grantor to grantee.
 func NewGrant(grantor identity.Persona, grantee string, v Value) (*nostr.Event, error) {
-	if err := v.validate(); err != nil {
+	if err := v.Validate(); err != nil {
 		return nil, err
 	}
 	if grantee == grantor.PublicKey {
@@ -301,7 +302,7 @@ func ParseGrant(evt *nostr.Event) (Grant, error) {
 	if err := json.Unmarshal([]byte(c.ClaimValue), &v); err != nil {
 		return Grant{}, fmt.Errorf("grant: claim_value: %w", err)
 	}
-	if err := v.validate(); err != nil {
+	if err := v.Validate(); err != nil {
 		return Grant{}, err
 	}
 	if c.SubjectKey == c.AttesterKey {

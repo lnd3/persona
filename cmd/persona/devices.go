@@ -12,9 +12,11 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lnd3/persona/internal/devices"
+	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/keyring"
 )
 
@@ -38,6 +40,16 @@ Your other devices (share what persona knows only on this computer; never a priv
   persona devices upgrade            finish the other devices' timestamps now (the app does
                                      it after a day)
   persona devices forget NAME|ID     remove a device's records from here
+A grant from a key on another device, instead of copying that key here:
+  persona devices ask LABEL --from KEY --can CAP [--can CAP ...] [--days 90] [--label TEXT]
+                                     ask for a grant to LABEL, a key here. KEY is the npub,
+                                     or the key's name on the other device
+  persona devices asks               open requests, from here and from the others
+  persona devices give ID            give what a device asked for: signs and publishes the
+                                     grant with the key it asked (decline ID: don't)
+  persona devices accept             accept the grants asked for from here, once given (the
+                                     app does it by itself)
+  persona devices unask ID           stop asking
 `
 
 func (a *app) cmdDevices(args []string) error {
@@ -51,12 +63,21 @@ func (a *app) cmdDevices(args []string) error {
 	out := new(string)
 	timeout := new(time.Duration)
 	host := new(bool)
+	from, days, label := new(string), new(int), new(string)
+	var can multi
 	switch sub {
 	case "export":
 		fs.Var(&keys, "key", "a key to share records of, by label (repeatable; default: every key here)")
 		out = fs.String("out", "", "write to this new file instead of printing")
 	case "share":
 		host = fs.Bool("host", false, "this device hosts the sharing (needs a cindertunnel license here)")
+	case "ask":
+		from = fs.String("from", "", "the key on another device to ask: its name there, or its npub")
+		fs.Var(&can, "can", "a permission to ask for (repeatable)")
+		days = fs.Int("days", int(grant.SuggestedWindow.Hours()/24), "how long the grant should last")
+		label = fs.String("label", "", "a name for the grant, shown to readers")
+	case "give", "accept":
+		timeout = fs.Duration("timeout", 30*time.Second, "network timeout")
 	case "upgrade":
 		timeout = fs.Duration("timeout", 30*time.Second, "network timeout")
 	}
@@ -64,7 +85,8 @@ func (a *app) cmdDevices(args []string) error {
 		return err
 	}
 	want := map[string]int{"": 0, "name": 1, "export": 0, "import": 1, "mine": 1, "not-mine": 1, "upgrade": 0, "forget": 1,
-		"share": 0, "leave-out": 1, "share-key": 1}
+		"share": 0, "leave-out": 1, "share-key": 1,
+		"ask": 1, "asks": 0, "give": 1, "decline": 1, "accept": 0, "unask": 1}
 	n, ok := want[sub]
 	if !ok {
 		return fmt.Errorf("unknown devices command %q (see persona help)", sub)
@@ -114,6 +136,30 @@ func (a *app) cmdDevices(args []string) error {
 			fmt.Fprintf(a.stderr, "%s is shared again.\n", e.Label)
 		}
 		return nil
+	case "ask":
+		return a.devicesAsk(st, r, fs, *from, can, *days, *label)
+	case "asks", "give", "decline", "accept":
+		all, err := r.List()
+		if err != nil {
+			return err
+		}
+		switch sub {
+		case "asks":
+			return a.devicesAsks(st, all)
+		case "accept":
+			return a.devicesAccept(st, all, &c, *timeout)
+		}
+		return a.devicesAnswer(st, all, &c, fs.Arg(0), sub == "give", *timeout)
+	case "unask":
+		mine, err := st.Asked()
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(mine, func(q devices.Request) bool { return len(fs.Arg(0)) >= 8 && strings.HasPrefix(q.ID, fs.Arg(0)) })
+		if i < 0 {
+			return fmt.Errorf("no open request %q (see persona devices asks)", fs.Arg(0))
+		}
+		return st.Unask(mine[i].ID)
 	case "import":
 		in := io.Reader(a.in())
 		if fs.Arg(0) != "-" {

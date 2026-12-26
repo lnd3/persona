@@ -5,7 +5,7 @@
 
 ---
 
-## State (2026-12-25)
+## State (2026-12-26)
 
 - **Released: v0.1.12** (published through hearth-cinderapps, live on
   solemn.network). Releases are tag-only: a `RELEASES.md` section, the
@@ -31,8 +31,8 @@
 
 0. **[[D006]]:** stage 1 ([[A025]]) is in v0.1.14, pushed 2026-12-25;
    the user tests it from hearth's dev channel on two computers. Stage
-   2, sharing through cindertunnel ([[A026]]), is built and not
-   released: next is a commit and v0.1.15, for the same test with a real
+   2, sharing through cindertunnel ([[A026]]), is in
+   v0.1.15, tagged 2026-12-26; it needs the same test with a real
    cindertunnel license. Stage 3 (a new device's own key and grant in
    one step) when the user says so.
 1. **NIP-65 relay lists** ([[D005]] Open): each key publishes its own

@@ -2,6 +2,25 @@
 
 Newest first. Each release is installed and updated through hearth.
 
+## v0.1.15 — 2026-12-26
+
+- New: with cindertunnel on your computers, persona shares its records
+  between them by itself. Turn it on under "Your devices" in the
+  options menu (⋮) on each computer. One of them hosts the sharing and
+  needs a cindertunnel license; the others don't. It's off until you
+  turn it on.
+- New: a computer that is off gets the records when it's back.
+- New: choose keys to leave out, under "Your devices" or with
+  `persona devices leave-out`. Their records then stay on this
+  computer, and out of the file you save too.
+- New: `persona devices share` turns sharing on and off from the
+  command line, and says how it's going.
+- As before, private keys are never shared, and a warning about a grant
+  made elsewhere goes only when you say so on this computer.
+- Good to know: only one persona can use a cindertunnel. If you run two
+  on one computer (in Windows and in WSL, say), turn sharing on in one
+  of them.
+
 ## v0.1.14 — 2026-12-24
 
 - New: "Your devices" in the options menu (⋮). Save this computer's

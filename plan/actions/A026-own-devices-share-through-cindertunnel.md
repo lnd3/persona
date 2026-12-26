@@ -5,7 +5,7 @@ status: DONE
 design: D006
 project: P001
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 ## Context
@@ -61,3 +61,5 @@ device that was off, removal from My devices, revoking the app, and the
 lapse and two real networks weren't tried; the lapse only against the
 stand-in. The page checked in Chromium. Breaking seven safety rules in
 turn was caught each time, one only after adding a test for it.
+
+2026-12-26 — Committed; in v0.1.15, tagged for the dev channel.

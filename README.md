@@ -68,6 +68,10 @@ key) see [docs/how-to.md](docs/how-to.md).
   `release sign --for CREATOR`, and `release verify` counts them through
   the grant. A stolen grantee key can do what it was granted until the
   grant ends or is withdrawn; keep grants short.
+- **Keys kept outside persona (D007), optional:** `signer
+  connect|keep`. notevault, or any program that offers the interface in
+  [docs/signer.md](docs/signer.md), can hold an identity's key. persona
+  asks it to sign and never gets the key.
 - **Revocation and migration (D002):** `migrate`, `revoke`,
   `successor accept`, `guardian revoke`, `resolve`, `watch`. Revocation
   claims are Bitcoin-timestamped (`ots stamp`, `ots upgrade`) and have
@@ -90,7 +94,7 @@ the risk of a tampered download; it doesn't remove it.
 
 ## Status
 
-The current release is **v0.1.17**. Identity, relative trust, recovery,
+The current release is **v0.1.18**. Identity, relative trust, recovery,
 revocation, payment (L402) and the desktop app are built and tested.
 The app holds several identities and utility keys, gives and checks
 grants between them, and signs for websites through NIP-46 remote

@@ -2,6 +2,28 @@
 
 Newest first. Each release is installed and updated through hearth.
 
+## v0.1.18 — 2026-12-26
+
+- New: your identities' keys can be kept in notevault instead of in
+  persona. Its vault syncs between your computers, so the same
+  identities show in persona on each of them, with nothing to export
+  or import. persona never gets those keys: it asks notevault to sign,
+  and you approve or refuse there. Connect it under "Keys in notevault"
+  in the options menu (⋮), or on the first page of a new computer.
+  Needs notevault v0.3.22 or later.
+- New: "Keep it in notevault…", under More, moves an identity you
+  already have. persona's own copy is removed only after notevault has
+  signed a test with that key. Back up your vault first: from then on
+  the key is only there and in copies you made.
+- New: `persona signer connect`, `keep` and `disconnect` do the same
+  from the command line.
+- New: the interface is open and described in docs/signer.md, so other
+  programs can hold keys for persona too.
+- Good to know: this is optional, and persona works as before without
+  it. Recovery shares, and websites that ask for encryption, still need
+  a key kept in persona. With one key on two computers, each still
+  warns about grants made on the other.
+
 ## v0.1.17 — 2026-12-26
 
 - Fixed: "Your devices" said another computer had this one's latest

@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-26 08:36:47 UTC*
+*Last updated: 2026-12-26 11:58:25 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -32,6 +32,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [D004](designs/D004-compromised-since-a-block.md) | Compromised since a block - a revocation or grant withdrawal that voids a thief's timely claims | DONE | P001 | (link if applicable) |
 | [D005](designs/D005-several-relays.md) | Several relays - publish to and read from more than one relay, so one relay going away can't stop persona | DONE | P001 | (link if applicable) |
 | [D006](designs/D006-own-devices-share-what-persona-knows.md) | Own devices share what persona knows locally, over cindertunnel when it's there - records and settings, not keys | IN_PROGRESS | P001 | (link if applicable) |
+| [D007](designs/D007-keys-kept-in-a-local-signer.md) | An identity's key can live in a local signer (notevault first) - optional, over an open interface | IDEA | P001 | (link if applicable) |
 
 ---
 

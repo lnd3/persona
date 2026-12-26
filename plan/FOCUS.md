@@ -29,16 +29,13 @@
 
 ## Next
 
-0. **[[D006]]:** all three stages are built. Stage 1 ([[A025]]) is in
-   v0.1.14; stage 2 ([[A026]]) in v0.1.15, pushed 2026-12-26;
-   stage 3 ([[A027]], a new
-   device's own key and grant in one step) in v0.1.16, pushed
-   2026-12-26.
-   Left: the user's test on two computers. It began 2026-12-26 and found
-   that "has the latest records" was said without persona there having
-   read them: fixed in v0.1.17 ([[A026]] log),
-   tagged 2026-12-26, not pushed yet. Open: why persona on
-   the second computer isn't answering.
+0. **[[D007]]** (the user, 2026-12-26): the same identities on every own
+   computer, with the key kept in notevault and persona asking it to
+   sign. Optional; persona stays complete without it. Written, waiting
+   for the user; notevault's own D007 comes first.
+   **[[D006]]** is built and released (v0.1.14 to v0.1.17) and works
+   between two computers since v0.1.17. It stays, off by default; no new
+   features. rbserver1 hasn't confirmed any records.
 1. **NIP-65 relay lists** ([[D005]] Open): each key publishes its own
    relays; readers fetch a key's events from them. Removes the shared
    default list as a dependency.

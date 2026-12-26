@@ -175,3 +175,9 @@ turns it on again.
 
 2026-12-26 — Stage 3 started by the user and built ([[A027]]). All three
 stages are built; the test on two real computers is left.
+
+2026-12-26 — Tried on two real computers: records arrive and are
+confirmed (v0.1.17). But the user had meant using the same identities on
+both, which this doesn't do; that's [[D007]], with the key in notevault.
+This stays for people without notevault, off by default, with no new
+features planned.

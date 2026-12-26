@@ -2,6 +2,18 @@
 
 Newest first. Each release is installed and updated through hearth.
 
+## v0.1.19 — 2026-12-26
+
+- New: when an identity kept in notevault signs something on another of
+  your computers, the warning here names that computer and asks whether
+  it was you. `persona watch` does the same. Only your answer removes a
+  warning. The name can take a minute or more: your vault has to sync
+  first. Needs notevault v0.3.22 or later on both computers.
+- Fixed: a grant made on another computer now shows in the grants list
+  by itself, without Refresh.
+- Good to know: if no computer is named, notevault may not have synced
+  yet, or someone else has the key. The how-to guide says what to do.
+
 ## v0.1.18 — 2026-12-26
 
 - New: your identities' keys can be kept in notevault instead of in

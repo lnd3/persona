@@ -58,3 +58,5 @@ rules above were each caught, one only after adding a test for it. Two
 real personas with a local relay driven through the page in Chromium.
 Not tried: a real cindertunnel (stage 2's transport is unchanged) and
 two real computers.
+
+2026-12-26 — Committed; in v0.1.16, tagged for the dev channel.

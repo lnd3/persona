@@ -2,6 +2,27 @@
 
 Newest first. Each release is installed and updated through hearth.
 
+## v0.1.16 — 2026-12-26
+
+- New: a new computer can have its own key and ask the computer that
+  holds your identity for a grant, so the identity's key never has to
+  be copied. Make a new key and choose one on another device under
+  "Under", or use "Ask another device for a grant…" for a key you
+  already have.
+- New: the request shows up on the other computer, with a notification.
+  "Look at the grant…" opens the grant filled in, for you to sign or
+  decline. Nothing is signed until you do. Compare the key shown on
+  both computers first.
+- New: the asking computer finds the grant and accepts it by itself
+  once its key is unlocked, but only if it's what was asked for or
+  less. Anything more waits for you.
+- New: `persona devices ask`, `asks`, `give`, `decline`, `accept` and
+  `unask` do the same from the command line.
+- New: the how-to guide covers giving a new computer its own key.
+- Good to know: requests travel with the records your devices share,
+  through cindertunnel or a file. Both computers need this version;
+  older ones ignore requests.
+
 ## v0.1.15 — 2026-12-26
 
 - New: with cindertunnel on your computers, persona shares its records

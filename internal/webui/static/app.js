@@ -150,6 +150,7 @@ function alertsFor(k) {
 }
 
 function render(st) {
+  const seen = state && state.foreign.map((f) => f.event_id);
   state = st;
   $("version").textContent = st.version;
   $("create").hidden = st.exists;
@@ -193,6 +194,8 @@ function render(st) {
     refreshEvents();
     renderSites();
   }
+  // A grant made on another computer: the lists here don't have it yet.
+  if (seen && st.foreign.some((f) => !seen.includes(f.event_id))) { refreshGrants(); refreshTree(); }
   lastActing = st.acting;
   applyLocks();
 }
@@ -266,17 +269,22 @@ function renderWatch(st) {
   fill($("foreign-list"), st.foreign.map(foreignItem));
 }
 
+// signedOn says where an event was signed and who says so.
+function signedOn(f) {
+  return f.via ? f.via + " says it was signed on " + f.device : f.device + " says it signed this";
+}
+
 // foreignItem is a grant not made here. Your other device saying it made
 // it doesn't clear it: only your answer does.
 function foreignItem(f) {
   const item = li(f.label + " granted " + f.grantee + ": " + f.what + " (event " + f.event_id.slice(0, 16) + "…)");
   if (!f.device) return item;
   if (f.answer === "not-me") {
-    item.append(el("div", f.device + " says it signed this, and you said it wasn't you. Someone may be using " + f.device +
+    item.append(el("div", signedOn(f) + ", and you said it wasn't you. Someone may be using " + f.device +
       " or the key: withdraw the grant, and check that device.", "bad"));
     return item;
   }
-  const row = el("div", f.device + " says it signed this. Was it you? ");
+  const row = el("div", signedOn(f) + ". Was it you? ");
   row.append(button("That was me", () => answerForeign(f, "me"), "quiet small"), " ", button("Not me", () => answerForeign(f, "not-me"), "quiet small"));
   item.append(row);
   return item;
@@ -291,7 +299,7 @@ function finding(f) {
   const tag = span(f.mine ? "yours" : "alert", "chip " + (f.mine ? "ok" : "bad"));
   const kind = f.claim_type.endsWith("key_successor") ? "accepts the identity of" : "revokes";
   item.append(tag, document.createTextNode(" " + f.attester + " " + kind + " " + f.key + " — " + f.value +
-    (f.device ? " (" + f.device + " says it signed this)" : "")));
+    (f.device ? " (" + signedOn(f) + ")" : "")));
   return item;
 }
 

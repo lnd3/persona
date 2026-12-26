@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 
@@ -29,6 +30,7 @@ type Signer struct {
 	refuse bool
 	twist  func([]nostr.Event)
 	asked  [][]nostr.Event
+	signed []signer.Signed
 }
 
 // New starts one. It stops with the test.
@@ -65,11 +67,32 @@ func (s *Signer) Revoke() { s.set(func() { s.token = "" }) }
 // Twist changes signed events before they're returned: a bad signer.
 func (s *Signer) Twist(fn func([]nostr.Event)) { s.set(func() { s.twist = fn }) }
 
+// Unasked is an event id it answers about even when not asked.
+const Unasked = "not asked"
+
+// SignedOn makes it say event id by pubKey was signed on device; "" is
+// this computer.
+func (s *Signer) SignedOn(device, pubKey, id string) {
+	s.set(func() {
+		s.signed = append(s.signed, signer.Signed{ID: id, PubKey: pubKey, DeviceName: device, This: device == ""})
+	})
+}
+
 // Asked is every signing request so far.
 func (s *Signer) Asked() [][]nostr.Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([][]nostr.Event(nil), s.asked...)
+}
+
+// offers says whether pubKey is offered. The caller holds mu.
+func (s *Signer) offers(pubKey string) bool {
+	for _, k := range s.keys {
+		if k.PubKey == pubKey {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Signer) serve(w http.ResponseWriter, r *http.Request) {
@@ -110,6 +133,26 @@ func (s *Signer) serve(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/v1/nostr/keys":
 		answer(http.StatusOK, map[string]any{"keys": s.keys})
+	case "/v1/nostr/signed":
+		var in struct {
+			PubKey string
+			IDs    []string
+		}
+		if json.NewDecoder(r.Body).Decode(&in) != nil || in.PubKey == "" || len(in.IDs) > 500 {
+			bad(http.StatusBadRequest)
+			return
+		}
+		if !s.offers(in.PubKey) {
+			bad(http.StatusNotFound)
+			return
+		}
+		out := []signer.Signed{}
+		for _, x := range s.signed {
+			if slices.Contains(in.IDs, x.ID) || x.ID == Unasked {
+				out = append(out, x)
+			}
+		}
+		answer(http.StatusOK, map[string]any{"signed": out})
 	case "/v1/nostr/sign":
 		var in struct {
 			PubKey string
@@ -119,11 +162,7 @@ func (s *Signer) serve(w http.ResponseWriter, r *http.Request) {
 			bad(http.StatusBadRequest)
 			return
 		}
-		offered := false
-		for _, k := range s.keys {
-			offered = offered || k.PubKey == in.PubKey
-		}
-		if !offered {
+		if !s.offers(in.PubKey) {
 			bad(http.StatusNotFound)
 			return
 		}

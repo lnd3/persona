@@ -140,12 +140,52 @@ func (s *Server) refreshSigner(ctx context.Context) {
 	s.signer.note(err)
 }
 
+// nameSigned asks the signer on which computer the events that raise a
+// warning here were signed. That names the computer in the warning; only
+// the user's answer clears it.
+func (s *Server) nameSigned(ctx context.Context) {
+	c, ok := signer.Load(s.ring().Root)
+	if !ok {
+		return
+	}
+	ask := map[string][]string{}
+	s.mu.Lock()
+	for _, f := range s.foreign {
+		ask[f.key] = append(ask[f.key], f.EventID)
+	}
+	if s.report != nil {
+		for _, f := range s.report.Findings {
+			if !f.Mine {
+				ask[f.Attester] = append(ask[f.Attester], f.EventID)
+			}
+		}
+	}
+	s.mu.Unlock()
+	// It only offers some keys: asking about others tells it nothing it
+	// needs to know.
+	for k := range ask {
+		if s.signer.keyState(k) != sigOK {
+			delete(ask, k)
+		}
+	}
+	if added, _ := s.devices().AskSigner(ctx, c, ask); added {
+		s.loadShared()
+	}
+}
+
+// nameEvery is how many rounds of RunSigner pass between asking again
+// about warnings: the signer's own record may arrive after the event.
+const nameEvery = 6
+
 // RunSigner follows the signer, once connected, until ctx ends.
 func (s *Server) RunSigner(ctx context.Context) {
 	t := time.NewTicker(signerEvery)
 	defer t.Stop()
-	for {
+	for n := 1; ; n++ {
 		s.refreshSigner(ctx)
+		if n%nameEvery == 0 {
+			s.nameSigned(ctx)
+		}
 		select {
 		case <-ctx.Done():
 			return

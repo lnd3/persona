@@ -44,7 +44,7 @@ A019, v0.3.22; superplan I072 describes the interface). The user:
 - [x] The app, the command line, the documents
 - [x] Tried against the real notevault in a browser, with test keys
 - [ ] The user tries it on two real computers
-- [ ] D007 stage 4: the watch names the device (`/v1/nostr/signed`)
+- [x] D007 stage 4: the watch names the device (`/v1/nostr/signed`)
 
 ## Log
 
@@ -58,3 +58,17 @@ signer is two questions, not the one I005 hoped for.
 
 2026-12-26 — The user: "yes, commit, prepare and tag v0.1.18", for the dev
 channel. Committed; in v0.1.18.
+
+2026-12-26 — The user: "pushed, start D007 stage 4". Built, not
+committed. persona asks the signer about the events it warns about, by
+keys the signer offers, at each check and once a minute; the names are
+kept in `devices/signer.json`, so they show while it's locked. They only
+name: the user's answer clears a warning, as in [[D006]], and an event
+nobody names can't be answered away. Tried with two notevaults on one
+vault synced through a folder, the second under the host name mini1,
+each with its own persona: the grant made on "mini1" was first unnamed,
+then named when the vault had synced. The switch that offers a key to
+apps syncs too, so it's turned on once.
+
+2026-12-26 — The user: "yes, commit, prepare and tag v0.1.19". Stage 4 is
+committed; in v0.1.19. Left: the user's try on two real computers.

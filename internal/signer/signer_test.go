@@ -3,6 +3,7 @@ package signer_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -123,5 +124,47 @@ func TestSaved(t *testing.T) {
 	}
 	if _, ok := signer.Load(root); ok {
 		t.Fatal("still connected")
+	}
+}
+
+// Which computer signed: only what was asked about counts, by the key it
+// was asked for, and a long list goes in parts.
+func TestSigned(t *testing.T) {
+	st := signertest.New(t)
+	me, _ := identity.New()
+	st.Offer("me", me)
+	ctx := context.Background()
+	c := signer.Client{URL: st.URL}
+	tok, err := c.RequestAccess(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Token = tok
+	other, _ := identity.New()
+	st.SignedOn("mini1\x1b[31m", me.PublicKey, "a")
+	st.SignedOn("", me.PublicKey, "b")
+	st.SignedOn("mini1", me.PublicKey, signertest.Unasked)
+	st.SignedOn("mini1", other.PublicKey, "c") // another key's
+	ids := []string{"a", "b", "c"}
+	for i := range 1200 {
+		ids = append(ids, fmt.Sprint("x", i))
+	}
+	st.SignedOn("last", me.PublicKey, "x1199")
+	got, err := c.Signed(ctx, me.PublicKey, ids)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	by := map[string]signer.Signed{}
+	for _, x := range got {
+		by[x.ID] = x
+	}
+	if by["a"].DeviceName != "mini1 [31m" || !by["b"].This || by["b"].DeviceName == "" || by["x1199"].DeviceName != "last" {
+		t.Fatalf("%+v", by)
+	}
+	if got, err := c.Signed(ctx, me.PublicKey, nil); err != nil || got != nil {
+		t.Fatalf("asked about nothing: %+v %v", got, err)
+	}
+	if _, err := c.Signed(ctx, other.PublicKey, ids); !errors.Is(err, signer.ErrNotOffered) {
+		t.Fatal(err)
 	}
 }

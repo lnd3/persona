@@ -274,7 +274,10 @@ that computer. (`persona signer keep LABEL`.)
 - For a website, persona asks first, because only persona knows which
   site it is; then notevault asks, unless you set a rule there.
 - With one key on two computers, each still warns about grants made on
-  the other. Sharing records (recipe 5) names the computer.
+  the other. The warning names the computer notevault signed it on, once
+  the vault has synced, and asks whether it was you. Only your answer
+  removes it. If no computer is named, be more careful: notevault may
+  not have synced yet, or someone else has the key (recipe 4).
 - Keep build keys in persona: builds run with nobody there to answer.
 - If a computer is stolen, removing it from the vault stops what comes
   later. It doesn't take back a key it already has (recipe 4).

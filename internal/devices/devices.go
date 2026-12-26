@@ -542,6 +542,7 @@ const (
 type Snapshot struct {
 	Devices []Known
 	by      map[string][]string // event id -> device names
+	signer  map[string]said     // event id -> what the signer said
 	answers map[string]string
 }
 
@@ -560,11 +561,23 @@ func (s Store) Load() (Snapshot, error) {
 	if err := read(s.path("answers.json"), &sn.answers); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Snapshot{}, err
 	}
+	if sn.signer, err = s.signerSaid(); err != nil {
+		return Snapshot{}, err
+	}
 	return sn, nil
 }
 
-// By names the devices that say they signed event id, or "". It's their
-// word, not proof.
+// Said is where event id was signed, and who says so: via names the
+// signer (D007), or is "" when the devices themselves say it. Both are
+// "" if nobody does. It's their word, not proof.
+func (sn Snapshot) Said(id string) (device, via string) {
+	if x, ok := sn.signer[id]; ok {
+		return x.Device, x.Signer
+	}
+	return sn.By(id), ""
+}
+
+// By names the devices that say they signed event id, or "".
 func (sn Snapshot) By(id string) string { return strings.Join(sn.by[id], ", ") }
 
 // Answered is what the user said here about event id: Mine, NotMine or "".
@@ -598,9 +611,9 @@ func (sn Snapshot) Watched() []string {
 	return out
 }
 
-// Answer records the user's answer about an event some device says it
-// signed. id may be a prefix of 12 or more digits. An event no device
-// reported can't be answered away.
+// Answer records the user's answer about an event that some device, or
+// the signer, says was signed on a device of theirs. id may be a prefix
+// of 12 or more digits. An event nobody reported can't be answered away.
 func (s Store) Answer(id, answer string) (string, error) {
 	if answer != Mine && answer != NotMine {
 		return "", errors.New("devices: answer me or not-me")
@@ -617,6 +630,11 @@ func (s Store) Answer(id, answer string) (string, error) {
 	var hit []string
 	for x := range sn.by {
 		if strings.HasPrefix(x, id) {
+			hit = append(hit, x)
+		}
+	}
+	for x := range sn.signer {
+		if strings.HasPrefix(x, id) && !slices.Contains(hit, x) {
 			hit = append(hit, x)
 		}
 	}

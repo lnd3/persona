@@ -168,3 +168,7 @@ persona's events don't use, so they would have been allowed for an hour.
 started persona's: stages 2 and 3 are built in [[A028]], not committed.
 Batches (Open 2) turned out narrower than hoped: a request names one
 key, so a grant and its acceptance by another own key are two questions.
+
+2026-12-26 — v0.1.18 has stages 2 and 3. Stage 4 (Open 1) is built in
+[[A028]], not committed. The stages are then all built; batches and
+NIP-44 stay open.

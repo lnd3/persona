@@ -205,6 +205,50 @@ func (c Client) Keys(ctx context.Context) ([]Key, error) {
 	return out, nil
 }
 
+// Signed says on which computer the signer signed an event.
+type Signed struct {
+	ID         string `json:"id"`
+	PubKey     string `json:"pubkey"`
+	DeviceName string `json:"device_name"`
+	Device     string `json:"device"` // the signer's id for that computer
+	This       bool   `json:"this"`   // it was this one
+}
+
+// maxAsk is how many events one request asks about.
+const maxAsk = 500
+
+// Signed asks which of the events ids, by pubKey, the signer signed on
+// any of the user's computers, and where. It never asks the user. Only
+// events asked about are returned, each once and with a name.
+func (c Client) Signed(ctx context.Context, pubKey string, ids []string) ([]Signed, error) {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	var out []Signed
+	for len(ids) > 0 { // never with an empty list: that means every event
+		n := min(len(ids), maxAsk)
+		var a struct{ Signed []Signed }
+		if err := c.do(ctx, listWait, "/v1/nostr/signed", map[string]any{"pubkey": pubKey, "ids": ids[:n]}, &a); err != nil {
+			return nil, err
+		}
+		ids = ids[n:]
+		for _, x := range a.Signed {
+			if !want[x.ID] || x.PubKey != pubKey {
+				continue
+			}
+			delete(want, x.ID)
+			if x.DeviceName = clean(x.DeviceName); x.DeviceName == "" {
+				if x.DeviceName = clean(x.Device); x.DeviceName == "" {
+					x.DeviceName = "a computer without a name"
+				}
+			}
+			out = append(out, x)
+		}
+	}
+	return out, nil
+}
+
 // unsigned is an event as it's sent: the signer sets the rest itself.
 type unsigned struct {
 	Kind      int             `json:"kind"`

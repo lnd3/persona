@@ -11,9 +11,11 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
+	"github.com/lnd3/persona/internal/attestation"
 	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keystore"
+	"github.com/lnd3/persona/internal/revocation"
 	"github.com/lnd3/persona/internal/signer/signertest"
 )
 
@@ -226,5 +228,75 @@ func TestSignerKeyDoesntAcceptByItself(t *testing.T) {
 	e.s.checkRequests(context.Background(), true)
 	if a := e.state().Asked; len(a) != 0 {
 		t.Fatalf("%+v", a)
+	}
+}
+
+// The signer names the computer in a warning. It never clears one, and
+// the name stays while it's locked.
+func TestSignerNamesTheComputer(t *testing.T) {
+	e, st := withSigner(t)
+	me, _ := identity.New()
+	st.Offer("me", me)
+	e.connect()
+	other, _ := identity.New()
+	mk := func(can string) string {
+		g, err := grant.NewGrant(me, other.PublicKey, grant.Value{Capabilities: []grant.Capability{{Can: can}},
+			NotBefore: e.now.Unix(), NotAfter: e.now.Unix() + 86400})
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.src.publish(context.Background(), g)
+		return g.ID
+	}
+	onMini, here, unknown := mk("org.example.a"), mk("org.example.b"), mk("org.example.c")
+	v, _ := json.Marshal(map[string]string{"successor": other.PublicKey, "reason": "retired"})
+	rev, err := attestation.New(me, me.PublicKey, revocation.RevokeClaimType, string(v), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.src.publish(context.Background(), rev)
+	st.SignedOn("mini1", me.PublicKey, onMini)
+	st.SignedOn("", me.PublicKey, here)
+	st.SignedOn("mini1", me.PublicKey, rev.ID)
+	e.s.Check(context.Background())
+	foreign := func() map[string]foreignView {
+		out := map[string]foreignView{}
+		for _, f := range e.state().Foreign {
+			out[f.EventID] = f
+		}
+		return out
+	}
+	want := func(when string) {
+		t.Helper()
+		f := foreign()
+		if len(f) != 3 || f[onMini].Device != "mini1" || f[onMini].Via != "notevault" ||
+			f[here].Device != "this computer" || f[unknown].Device != "" || f[unknown].Via != "" {
+			t.Fatalf("%s: %+v", when, f)
+		}
+	}
+	want("after the check")
+	rep := e.state().Report
+	if rep == nil || rep.Alerts != 1 || rep.Findings[0].Device != "mini1" || rep.Findings[0].Via != "notevault" || len(e.alerts) != 1 {
+		t.Fatalf("the alert must stay, with the name: %+v", rep)
+	}
+	st.Fail(423)
+	e.post("/api/signer", `{"do":"check"}`, 200)
+	e.s.Check(context.Background())
+	want("locked")
+	st.Fail(0)
+	e.post("/api/signer", `{"do":"check"}`, 200)
+
+	// Its record can arrive after the event.
+	e.post("/api/devices/answer", `{"id":"`+unknown+`","answer":"me"}`, 400)
+	st.SignedOn("mini1", me.PublicKey, unknown)
+	e.s.nameSigned(context.Background())
+	if f := foreign(); len(f) != 3 || f[unknown].Device != "mini1" {
+		t.Fatalf("named later: %+v", f)
+	}
+	e.post("/api/devices/answer", `{"id":"`+onMini+`","answer":"me"}`, 200)
+	e.post("/api/devices/answer", `{"id":"`+unknown+`","answer":"not-me"}`, 200)
+	e.s.Check(context.Background())
+	if f := foreign(); len(f) != 2 || f[unknown].Answer != "not-me" || f[here].EventID == "" {
+		t.Fatalf("after the answers: %+v", f)
 	}
 }

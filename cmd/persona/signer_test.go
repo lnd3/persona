@@ -9,7 +9,9 @@ import (
 
 	"github.com/nbd-wtf/go-nostr"
 
+	"github.com/lnd3/persona/internal/attestation"
 	"github.com/lnd3/persona/internal/identity"
+	"github.com/lnd3/persona/internal/relays/relaytest"
 	"github.com/lnd3/persona/internal/signer/signertest"
 )
 
@@ -99,4 +101,41 @@ func TestSignerCommands(t *testing.T) {
 
 	run("", "signer", "disconnect")
 	fails("isn't connected", `{"kind":1,"content":"hi"}`, "sign")
+}
+
+// persona watch names the computer the signer knows, and still warns.
+func TestWatchNamesTheComputer(t *testing.T) {
+	dir := t.TempDir()
+	relay := relaytest.Start(t)
+	st := signertest.New(t)
+	env := map[string]string{"PERSONA_KEYSTORE": filepath.Join(dir, "keystore.age"), "PERSONA_SIGNER": st.URL, "PERSONA_RELAYS": relay.URL}
+	run := func(args ...string) string {
+		t.Helper()
+		out, errOut, err := ringRun(t, env, "", args...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, errOut)
+		}
+		return out
+	}
+	me := mustID(t)
+	st.Offer("me", me)
+	run("signer", "connect")
+	claim, _ := attestation.New(me, mustID(t).PublicKey, "network.solemn.core.test", "x", "")
+	relay.Add(claim)
+	watch := func() string { return run("watch", "--as", "me", "--esplora", "") }
+	if out := watch(); !strings.Contains(out, claim.ID[:12]) || strings.Contains(out, "notevault says") {
+		t.Fatalf("before: %s", out)
+	}
+	st.SignedOn("mini1", me.PublicKey, claim.ID)
+	if out := watch(); !strings.Contains(out, "signed on mini1, notevault says") {
+		t.Fatalf("named: %s", out)
+	}
+	run("devices", "not-mine", claim.ID[:12])
+	if out := watch(); !strings.Contains(out, "you said it wasn't you") {
+		t.Fatalf("not mine: %s", out)
+	}
+	run("devices", "mine", claim.ID[:12])
+	if out := watch(); strings.Contains(out, claim.ID[:12]) {
+		t.Fatalf("mine: %s", out)
+	}
 }

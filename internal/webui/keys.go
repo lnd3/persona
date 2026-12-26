@@ -157,6 +157,8 @@ type foreignView struct {
 	// Answer is what the user said here about that (D006).
 	Device string `json:"device,omitempty"`
 	Answer string `json:"answer,omitempty"`
+	Via    string `json:"via,omitempty"` // the signer that names Device; "" is the device itself
+	key    string // the grantor, hex
 }
 
 func (s *Server) state() stateResp {
@@ -178,7 +180,8 @@ func (s *Server) state() stateResp {
 		EveryMin: int(s.cfg.WatchEvery / time.Minute), IdleMin: int(s.cfg.Idle / time.Minute),
 		Watched: []string{}, Keys: []keyView{}, Foreign: []foreignView{}, Asking: asking, Asked: asked, Sharing: sharing, Signer: sig}
 	for _, f := range s.foreign {
-		f.Device, f.Answer = s.shared.By(f.EventID), s.shared.Answered(f.EventID)
+		f.Device, f.Via = s.shared.Said(f.EventID)
+		f.Answer = s.shared.Answered(f.EventID)
 		if f.Answer != devices.Mine {
 			st.Foreign = append(st.Foreign, f)
 		}
@@ -215,8 +218,9 @@ func (s *Server) state() stateResp {
 	if rep := s.report; rep != nil {
 		v := &reportView{Checked: rep.Checked.UTC().Format(time.RFC3339), Alerts: rep.Alerts(), Findings: []findingView{}}
 		for _, f := range rep.Findings {
+			device, via := s.shared.Said(f.EventID)
 			v.Findings = append(v.Findings, findingView{Key: npub(f.Key), ClaimType: f.ClaimType,
-				Attester: npub(f.Attester), Value: f.Value, EventID: f.EventID, Mine: f.Mine, Device: s.shared.By(f.EventID)})
+				Attester: npub(f.Attester), Value: f.Value, EventID: f.EventID, Mine: f.Mine, Device: device, Via: via})
 		}
 		st.Report = v
 		if v.Alerts > 0 {
@@ -998,7 +1002,7 @@ func (s *Server) checkForeign(ctx context.Context) ([]foreignView, error) {
 			for i, c := range g.Value.Capabilities {
 				caps[i] = c.String()
 			}
-			out = append(out, foreignView{Label: e.Label, Grantee: npub(g.Grantee), What: strings.Join(caps, "; "), EventID: evt.ID})
+			out = append(out, foreignView{Label: e.Label, Grantee: npub(g.Grantee), What: strings.Join(caps, "; "), EventID: evt.ID, key: e.PubKey})
 		}
 	}
 	return out, nil

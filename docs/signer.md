@@ -54,13 +54,20 @@ verifies, for the key it named, over exactly the event it asked for.
 
 ### Which computer signed: `/v1/nostr/signed`
 
-Optional, for a signer whose keys are on several computers. persona
-doesn't use it yet.
+Optional, for a signer whose keys are on several computers. When an
+event by one of these keys wasn't made on this computer, persona warns.
+It asks here which computer signed it, and says so in the warning. The
+answer never removes a warning; only the user's does.
 
     {"pubkey": "<64 hex>", "ids": ["<event id>", …]}
 
     {"signed": [{"id": "…", "pubkey": "…", "at": <ms>, "device": "…",
       "device_name": "…", "this": true}]}
+
+`ids` holds up to 500 events. Leave out those you don't know. `this` is
+true for the computer that is asked. It must not ask the user: persona
+calls it when it checks for warnings, and about once a minute while it
+shows any. A signer without this call answers 404.
 
 ## Answers
 

@@ -522,7 +522,8 @@ func (a *app) printElsewhere(ctx context.Context, c *common, esplora string, key
 	// Another device's word never hides a claim: only what you answered
 	// here does (D006).
 	var dev devices.Snapshot
-	if ring, err := a.ring(c); err == nil {
+	ring, ringErr := a.ring(c)
+	if ringErr == nil {
 		if dev, err = (devices.Store{Root: ring.Root}).Load(); err != nil {
 			fmt.Fprintf(a.stderr, "  (couldn't read your other devices' records: %v)\n", err)
 		}
@@ -535,6 +536,26 @@ func (a *app) printElsewhere(ctx context.Context, c *common, esplora string, key
 	if len(el.Foreign) == 0 {
 		return
 	}
+	// The signer, if connected, may know which computer signed them. It
+	// only names it.
+	if ringErr == nil {
+		if sc, ok := signer.Load(ring.Root); ok {
+			ask := map[string][]string{}
+			for _, m := range el.Foreign {
+				ask[m.Key] = append(ask[m.Key], m.EventID)
+			}
+			st := devices.Store{Root: ring.Root}
+			added, err := st.AskSigner(ctx, sc, ask)
+			if err != nil {
+				fmt.Fprintf(a.stderr, "  (couldn't ask %s which computer signed these: %v)\n", signer.Name, err)
+			}
+			if added {
+				if now, err := st.Load(); err == nil {
+					dev = now
+				}
+			}
+		}
+	}
 	reported := false
 	fmt.Fprintf(a.stdout, "signed with your key(s), but not on this computer (%d):\n", len(el.Foreign))
 	for _, m := range el.Foreign {
@@ -543,16 +564,19 @@ func (a *app) printElsewhere(ctx context.Context, c *common, esplora string, key
 			at = fmt.Sprintf("block %d", m.Height)
 		}
 		by := ""
-		if d := dev.By(m.EventID); d != "" {
-			by, reported = "  (signed on "+d+", it says)", true
+		if d, via := dev.Said(m.EventID); d != "" {
+			if via == "" {
+				via = "it"
+			}
+			by, reported = "  (signed on "+d+", "+via+" says)", true
 			if dev.Answered(m.EventID) == devices.NotMine {
-				by = "  (signed on " + d + ", it says; you said it wasn't you)"
+				by = "  (signed on " + d + ", " + via + " says; you said it wasn't you)"
 			}
 		}
 		fmt.Fprintf(a.stdout, "  %s  %s  %s  by %s%s\n", m.EventID[:12], at, m.ClaimType, npubOf(m.Key), by)
 	}
 	if reported {
-		fmt.Fprintln(a.stdout, "For those your other devices signed: persona devices mine EVENT-ID stops listing one here.")
+		fmt.Fprintln(a.stdout, "For those with a computer named, if it was you: persona devices mine EVENT-ID stops listing one here.")
 	}
 	fmt.Fprintf(a.stdout, "If these aren't yours, your key is stolen: persona migrate --since-block %d\n"+
 		"(everything the key signed from that block on stops counting, yours included; re-sign what you want kept)\n", el.Suggest)

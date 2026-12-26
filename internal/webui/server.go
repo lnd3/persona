@@ -475,7 +475,8 @@ type findingView struct {
 	Value     string `json:"value"`
 	EventID   string `json:"event_id"`
 	Mine      bool   `json:"mine"`
-	Device    string `json:"device,omitempty"` // the owner's device that says it signed it
+	Device    string `json:"device,omitempty"` // the owner's device it was signed on, as reported
+	Via       string `json:"via,omitempty"`    // the signer that says so; "" is the device itself
 }
 
 func npub(hex string) string {
@@ -661,6 +662,7 @@ func (s *Server) Check(ctx context.Context) {
 		s.foreignN = fids
 	}
 	s.mu.Unlock()
+	s.nameSigned(ctx)
 	if freshF && s.cfg.OnForeign != nil {
 		s.cfg.OnForeign(len(fids))
 	}

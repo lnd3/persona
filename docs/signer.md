@@ -34,6 +34,9 @@ little over 5 minutes.
 
     {"keys": [{"pubkey": "<64 hex>", "name": "<the user's name for it>"}]}
 
+When one entry holds several keys, name each `ENTRY / KEY`: persona then
+calls it KEY, or uses the whole name if KEY is taken.
+
 Only keys the user chose to offer to apps, and never a private key. It
 must not ask the user: persona calls it every 10 seconds, so new keys
 show up by themselves.

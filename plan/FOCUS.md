@@ -33,7 +33,7 @@
    computer, with the key kept in notevault and persona asking it to
    sign. Optional; persona stays complete without it. notevault's part
    is in its v0.3.22. persona's is built ([[A028]]) and in
-   v0.1.18; stage 4 (the watch names the computer) is in v0.1.19,
+   v0.1.18 (public); stage 4 (the watch names the computer) is in v0.1.19,
    tagged for the dev channel. Next: the user tries it on two real
    computers.
    **[[D006]]** is built and released (v0.1.14 to v0.1.17) and works

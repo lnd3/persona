@@ -72,3 +72,16 @@ apps syncs too, so it's turned on once.
 
 2026-12-26 — The user: "yes, commit, prepare and tag v0.1.19". Stage 4 is
 committed; in v0.1.19. Left: the user's try on two real computers.
+
+2026-12-26 — The user published v0.1.18 publicly, not on the dev channel,
+and says it seems to work as the older public release did. v0.1.19 goes
+to the dev channel.
+
+2026-12-27 — The user tried v0.1.19 and stopped before signing: keys kept
+as extra fields of one notevault entry came in as "test1-test2" and
+"persona-test-identitie" (from "Test1 / Test2", "Persona Test Identities
+/ Test3"). persona now uses the key's own name, the whole one only if
+that's taken, and cuts at 32 characters, not 22. Also
+confusing: the prompt in notevault shows the permission's raw name,
+org.cinderapps.hearth.software.release, which reads as if it signed for
+that organisation. Asked for plain words there, in notevault's I006.

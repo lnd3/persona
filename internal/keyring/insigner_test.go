@@ -38,7 +38,7 @@ func TestSignerKeys(t *testing.T) {
 	if len(added) != 4 {
 		t.Fatalf("added %+v", added)
 	}
-	want := []string{"main-notevault", "cinder-apps-publisher", "cinder-apps-publisher-notevault", strings.Repeat("x", 22)}
+	want := []string{"main-notevault", "cinder-apps-publisher", "cinder-apps-publisher-notevault", strings.Repeat("x", 32)}
 	for i, e := range added {
 		if e.Label != want[i] || !e.InSigner || !ValidLabel(e.Label) {
 			t.Errorf("%q, want %q: %+v", e.Label, want[i], e)
@@ -99,5 +99,31 @@ func TestSignerKeys(t *testing.T) {
 	}
 	if ForgetSigner(m) == nil {
 		t.Fatal("forgot a key kept here")
+	}
+}
+
+// Several keys in one entry of the signer: each is called what the user
+// called it, not cut-off pieces of both names.
+func TestSignerLabels(t *testing.T) {
+	r := Ring{Root: t.TempDir()}
+	for _, c := range []struct{ name, want string }{
+		{"Test1", "test1"},
+		{"Test1 / Test2", "test2"},
+		{"Persona Test Identities / Test3", "test3"},
+		{"Other / Test3", "other-test3"},
+		{"Other / test3", "test3-notevault"},
+		{"OTHER / TEST3", "test3-notevault2"},
+		{"Cinderapps / Main", "cinderapps-main"},
+		{"main", "main-notevault"},
+		{"Me / ", "me"},
+		{"???", "key"},
+		{"An entry with quite a long name", "an-entry-with-quite-a-long-name"},
+		{"An entry with quite a long name", "an-entry-with-quite-a-notevault"},
+	} {
+		p, _ := identity.New()
+		e, err := r.AddSigner(InSigner{PubKey: p.PublicKey, Name: c.name}, "notevault")
+		if err != nil || e.Label != c.want {
+			t.Errorf("%q: %q %v, want %q", c.name, e.Label, err, c.want)
+		}
 	}
 }

@@ -74,23 +74,31 @@ func At(label, path string) (Entry, bool) {
 	return Entry{}, false
 }
 
-// AddSigner adds a key the signer offers. Its label comes from the
-// name it has there, with suffix added if that's taken; "main" is never
-// used, being this computer's first key's. The folder it had before, if
-// any, is used again.
-func (r Ring) AddSigner(k InSigner, suffix string) (Entry, error) {
-	base := slug(k.Name, 31-len(suffix))
-	if base == "" {
-		base = "key"
+// signerLabels are the labels to try for a key the signer calls name,
+// best first. A signer that keeps several keys in one entry names them
+// "ENTRY / KEY" (docs/signer.md): the key's own name is what the user
+// calls it, and the whole name tells two apart.
+func signerLabels(name, suffix string) []string {
+	own := name
+	if i := strings.LastIndex(name, " / "); i >= 0 && slug(name[i+3:], 32) != "" {
+		own = name[i+3:]
 	}
-	for i := range 100 {
-		label := base
-		switch {
-		case i == 1:
-			label = base + "-" + suffix
-		case i > 1:
-			label = fmt.Sprintf("%s-%s", slug(base, 28-len(suffix)), suffix+fmt.Sprint(i))
-		}
+	if slug(own, 32) == "" {
+		own = "key"
+	}
+	out := []string{slug(own, 32), slug(name, 32), slug(own, 31-len(suffix)) + "-" + suffix}
+	for i := 2; i < 100; i++ {
+		out = append(out, fmt.Sprintf("%s-%s%d", slug(own, 29-len(suffix)), suffix, i))
+	}
+	return out
+}
+
+// AddSigner adds a key the signer offers. Its label comes from the
+// name it has there (signerLabels), with suffix added if that's taken;
+// "main" is never used, being this computer's first key's. The folder it
+// had before, if any, is used again.
+func (r Ring) AddSigner(k InSigner, suffix string) (Entry, error) {
+	for _, label := range signerLabels(k.Name, suffix) {
 		if label == Main || !ValidLabel(label) {
 			continue
 		}

@@ -52,6 +52,17 @@ function showError(msg) {
   e.hidden = !msg;
 }
 
+// say confirms something that just worked. It stays until it's closed,
+// since the user may be in notevault's window when it comes. Inside an
+// open dialog, since nothing outside one can be clicked.
+function say(msg) {
+  const box = $("said");
+  if (box.matches(":popover-open")) box.hidePopover();
+  $("said-text").textContent = msg;
+  (document.querySelector("dialog[open]") || document.body).append(box);
+  box.showPopover();
+}
+
 function el(tag, text, cls) {
   const e = document.createElement(tag);
   if (text !== undefined && text !== null) e.textContent = text;
@@ -101,7 +112,7 @@ function signerNote(k) {
     stopped: "Start notevault to sign as " + k.label + ".",
     denied: "notevault doesn't allow persona any more. Connect it again to sign as " + k.label + ".",
     off: "This key is in notevault. Connect it to sign as " + k.label + ".",
-    gone: "notevault doesn't offer this key any more. Turn on \"Apps may ask to sign with this key\" for it there, or take it off the list here.",
+    gone: "notevault doesn't offer this key any more. Turn on \"Apps may ask to sign with this key\" for it there, move it out of any folder with its own PIN, or take it off the list here.",
   }[k.signer] || "";
 }
 
@@ -1539,10 +1550,15 @@ function renderSigner(st) {
   const mine = s.keys.some((k) => k.label === st.acting && k.here);
   $("keep-go").disabled = !mine || !st.unlocked;
   $("keep-seen").textContent = mine ? (st.unlocked ? "notevault offers it." : "notevault offers it. Unlock " + st.acting + " here first, so the two can be compared.")
-    : s.state === "ok" ? "notevault doesn't offer it yet." : "Connect notevault first (⋮, \"Keys in notevault\").";
+    : s.state === "ok" ? "notevault doesn't offer it yet. It offers no key in a folder with its own PIN." : "Connect notevault first (⋮, \"Keys in notevault\").";
   $("keep-seen").className = mine ? "ok" : "muted";
   // Keys that just came have a place in the tree, and grants.
-  if (before && st.keys.some((k) => !before.includes(k.npub))) { refreshTree(); refreshGrants(); }
+  if (!before || !st.keys.some((k) => !before.includes(k.npub))) return;
+  refreshTree();
+  refreshGrants();
+  const came = st.keys.filter((k) => k.signer && !before.includes(k.npub)).map((k) => k.label);
+  if (came.length) say(came.join(", ") + (came.length === 1 ? " is" : " are") + " here now, from notevault. persona can sign with " +
+    (came.length === 1 ? "it" : "them") + "; notevault keeps the key" + (came.length === 1 ? "." : "s."));
 }
 
 async function signerAction(what) {
@@ -1572,6 +1588,8 @@ on("signer-note-btn", "click", async () => {
   try { render(await api("/api/signer/forget", { label: me.label })); showError(""); } catch (e) { showError(e.message); }
 });
 
+on("said-close", "click", () => $("said").hidePopover());
+
 on("keep-open", "click", () => { $("keep-error").hidden = true; $("keep-dlg").showModal(); if (state.signer.state !== "off") signerAction("check"); });
 on("keep-close", "click", () => $("keep-dlg").close());
 on("keep-export", "click", () => $("export-text").click());
@@ -1579,9 +1597,11 @@ on("keep-go", "click", async () => {
   const b = $("keep-go");
   b.disabled = true;
   try {
-    render(await api("/api/signer/keep", { label: state.acting }));
+    const label = state.acting;
+    render(await api("/api/signer/keep", { label }));
     $("keep-dlg").close();
     showError("");
+    say(label + " is now only in notevault. The test signature worked, and persona's own copy is removed from this computer.");
   } catch (e) {
     $("keep-error").textContent = e.message;
     $("keep-error").hidden = false;

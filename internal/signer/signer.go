@@ -58,7 +58,7 @@ var (
 	ErrNotRunning = errors.New(Name + " isn't running on this computer")
 	ErrNoAccess   = errors.New(Name + " doesn't allow persona (any more): connect it again")
 	ErrRefused    = errors.New("refused in " + Name)
-	ErrNotOffered = errors.New(Name + " doesn't offer this key to apps: turn that on for it there")
+	ErrNotOffered = errors.New(Name + " doesn't offer this key to apps: turn that on for it there, outside folders with their own PIN")
 	ErrNoAnswer   = errors.New("nobody answered in " + Name + " in time: try again")
 	ErrChanged    = errors.New("the key changed in " + Name + " meanwhile: try again")
 	ErrLocked     = errors.New(Name + " is locked: unlock it, then try again")

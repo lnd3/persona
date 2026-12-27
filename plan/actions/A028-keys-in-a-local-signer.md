@@ -89,3 +89,14 @@ that organisation. Asked for plain words there, in notevault's I006.
 2026-12-27 — The user, on the PC and mini1: "The test worked", and "Once
 I got the workflow, it's very intuitive." The test keys are off
 persona's list, still in notevault. The name fix is in v0.1.20. Done.
+
+2026-12-27 — The user published v0.1.20 and moved `cinderapps` into
+notevault. It worked, but persona didn't say so; and the key wasn't
+found while it lay in a folder with a PIN. persona now confirms a key
+that came from notevault, and a finished move, in a box that stays until
+it's closed. notevault leaves out PIN folders on purpose (its
+`NostrKeys`), even while they're open, and tells nobody; persona now
+says it where it says a key isn't offered. Tried in Chromium against the
+real notevault with a PIN folder. The user: "yes, commit and add the note
+to notevault's inbox". Asked there, in its I007: to
+offer such keys and ask for the folder's PIN when signing.

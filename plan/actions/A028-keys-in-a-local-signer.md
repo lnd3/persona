@@ -1,11 +1,11 @@
 ---
 id: A028
 title: Sign with keys kept in a local signer, notevault first (D007 stages 2 and 3)
-status: IN_PROGRESS
+status: DONE
 design: D007
 project: P001
 created: 2026-12-26
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 ## Context
@@ -43,7 +43,7 @@ A019, v0.3.22; superplan I072 describes the interface). The user:
 - [x] Signing through an interface; the client; the stand-in signer
 - [x] The app, the command line, the documents
 - [x] Tried against the real notevault in a browser, with test keys
-- [ ] The user tries it on two real computers
+- [x] The user tries it on two real computers
 - [x] D007 stage 4: the watch names the device (`/v1/nostr/signed`)
 
 ## Log
@@ -85,3 +85,7 @@ that's taken, and cuts at 32 characters, not 22. Also
 confusing: the prompt in notevault shows the permission's raw name,
 org.cinderapps.hearth.software.release, which reads as if it signed for
 that organisation. Asked for plain words there, in notevault's I006.
+
+2026-12-27 — The user, on the PC and mini1: "The test worked", and "Once
+I got the workflow, it's very intuitive." The test keys are off
+persona's list, still in notevault. The name fix is in v0.1.20. Done.

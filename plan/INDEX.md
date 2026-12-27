@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-27 04:53:12 UTC*
+*Last updated: 2026-12-27 05:03:01 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -67,7 +67,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [A025](actions/A025-devices-share-records-through-a-file.md) | Own devices share records through a file, and the watch says which device signed (D006 stage 1) | DONE | D006 | TBD |
 | [A026](actions/A026-own-devices-share-through-cindertunnel.md) | Own devices share records through cindertunnel (D006 stage 2) | DONE | D006 | TBD |
 | [A027](actions/A027-ask-another-device-for-a-grant.md) | A new device's own key and grant in one step (D006 stage 3) | DONE | D006 | TBD |
-| [A028](actions/A028-keys-in-a-local-signer.md) | Sign with keys kept in a local signer, notevault first (D007 stages 2 and 3) | IN_PROGRESS | D007 | TBD |
+| [A028](actions/A028-keys-in-a-local-signer.md) | Sign with keys kept in a local signer, notevault first (D007 stages 2 and 3) | DONE | D007 | TBD |
 
 ---
 

@@ -172,3 +172,7 @@ key, so a grant and its acceptance by another own key are two questions.
 2026-12-26 — v0.1.18 has stages 2 and 3. Stage 4 (Open 1) is built in
 [[A028]], not committed. The stages are then all built; batches and
 NIP-44 stay open.
+
+2026-12-27 — Stages 2 to 4 work on the user's two computers (v0.1.19;
+[[A028]] done). Open: batches and NIP-44. Next, the user's own
+identities move into notevault; build keys stay where the builds run.

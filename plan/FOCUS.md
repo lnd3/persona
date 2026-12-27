@@ -32,10 +32,10 @@
 0. **[[D007]]** (the user, 2026-12-26): the same identities on every own
    computer, with the key kept in notevault and persona asking it to
    sign. Optional; persona stays complete without it. notevault's part
-   is in its v0.3.22. persona's is built ([[A028]]) and in
-   v0.1.18 (public); stage 4 (the watch names the computer) is in v0.1.19,
-   tagged for the dev channel. Next: the user tries it on two real
-   computers.
+   is in its v0.3.22. persona's is built, released and tried on two computers
+   ([[A028]], v0.1.18 to v0.1.20). Next: the user moves `main` and
+   `cinderapps` into notevault; build keys stay where builds run.
+   notevault's I006 asks it for plain words in the signing prompt.
    **[[D006]]** is built and released (v0.1.14 to v0.1.17) and works
    between two computers since v0.1.17. It stays, off by default; no new
    features. rbserver1 hasn't confirmed any records.

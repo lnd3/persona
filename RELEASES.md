@@ -2,6 +2,22 @@
 
 Newest first. Each release is installed and updated through hearth.
 
+## v0.1.20 — 2026-12-27
+
+- New since v0.1.18: when an identity kept in notevault signs something
+  on another of your computers, the warning here names that computer and
+  asks whether it was you. `persona watch` does the same. Only your
+  answer removes a warning. The name can take a minute or more: your
+  vault has to sync first.
+- Fixed: a grant made on another computer now shows in the grants list
+  by itself, without Refresh.
+- Fixed: a key kept as an extra field of a notevault entry gets its own
+  name here. "Work / Test" comes in as "test", not "work-test", and long
+  names are no longer cut short as early. Keys already in your list keep
+  their names. To rename one: in notevault, turn off "Apps may ask to
+  sign with this key", take the key off the list here, and turn it on
+  again.
+
 ## v0.1.19 — 2026-12-26
 
 - New: when an identity kept in notevault signs something on another of

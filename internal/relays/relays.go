@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/nbd-wtf/go-nostr"
 )
@@ -108,11 +107,16 @@ func Publish(ctx context.Context, evt *nostr.Event, urls []string) ([]Result, er
 }
 
 func publishOne(ctx context.Context, evt *nostr.Event, url string) error {
-	r, err := conn(ctx, url)
-	if err != nil {
-		return fmt.Errorf("connect: %w", err)
+	for try := 0; ; try++ {
+		l, err := conn(ctx, url)
+		if err != nil {
+			return fmt.Errorf("connect: %w", err)
+		}
+		// Sending the same event again does no harm.
+		if err = l.publish(ctx, evt); !errors.Is(err, errLost) || try > 0 {
+			return err
+		}
 	}
-	return r.Publish(ctx, *evt)
 }
 
 // Check verifies an event's id and signature.
@@ -163,6 +167,9 @@ func Fetch(ctx context.Context, filter nostr.Filter, urls []string) (Fetched, er
 			mu.Lock()
 			defer mu.Unlock()
 			f.Results[i] = Result{Relay: url, Err: err}
+			if err != nil {
+				missed(ctx, url)
+			}
 			for _, e := range evs {
 				if Check(e) != nil || !filter.Matches(e) {
 					f.Rejected++
@@ -183,67 +190,4 @@ func Fetch(ctx context.Context, filter nostr.Filter, urls []string) (Fetched, er
 		return f.Events[i].ID < f.Events[j].ID
 	})
 	return f, noneAnswered(f.Results)
-}
-
-func queryOne(ctx context.Context, filter nostr.Filter, url string) ([]*nostr.Event, error) {
-	r, err := conn(ctx, url)
-	if err != nil {
-		return nil, fmt.Errorf("connect: %w", err)
-	}
-	return r.QuerySync(ctx, filter)
-}
-
-// One connection per relay, reused while it stays up. A check (a
-// release with grants, a revocation chain) makes a dozen queries; a
-// new websocket for each gets public relays to answer 429 (and, kept
-// up for days, gets an IP blocked: D005).
-//
-// A relay that can't be reached costs ConnectTimeout once: the failure
-// is remembered for RetryAfter, so the rest of a command's queries
-// skip it instead of each waiting.
-var (
-	connMu sync.Mutex
-	conns  = map[string]*nostr.Relay{}
-	failed = map[string]failure{}
-
-	ConnectTimeout = 8 * time.Second
-	RetryAfter     = 5 * time.Minute
-)
-
-type failure struct {
-	err error
-	at  time.Time
-}
-
-func conn(ctx context.Context, url string) (*nostr.Relay, error) {
-	connMu.Lock()
-	r, ok := conns[url]
-	f, down := failed[url]
-	connMu.Unlock()
-	if ok && r.IsConnected() {
-		return r, nil
-	}
-	if down && time.Since(f.at) < RetryAfter {
-		return nil, f.err
-	}
-	cctx, cancel := context.WithTimeout(ctx, ConnectTimeout)
-	r, err := nostr.RelayConnect(cctx, url)
-	cancel()
-	if err != nil {
-		if ctx.Err() == nil { // the relay's fault, not the caller's deadline
-			connMu.Lock()
-			failed[url] = failure{err, time.Now()}
-			connMu.Unlock()
-		}
-		return nil, err
-	}
-	connMu.Lock()
-	defer connMu.Unlock()
-	if old, ok := conns[url]; ok && old != r && old.IsConnected() {
-		r.Close() // another query connected first
-		return old, nil
-	}
-	conns[url] = r
-	delete(failed, url)
-	return r, nil
 }

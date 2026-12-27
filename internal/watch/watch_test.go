@@ -2,6 +2,7 @@ package watch
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/lnd3/persona/internal/attestation"
 	"github.com/lnd3/persona/internal/identity"
+	"github.com/lnd3/persona/internal/relays/relaytest"
 	"github.com/lnd3/persona/internal/revocation"
 )
 
@@ -76,5 +78,17 @@ func TestSaveKeysOnlyGrows(t *testing.T) {
 	k, _ := Keys(ks)
 	if len(k) != 3 || k[0] != "a" || k[1] != "b" || k[2] != "c" || Current(ks) != "b" {
 		t.Fatalf("keys %v current %q", k, Current(ks))
+	}
+}
+
+// A relay that doesn't answer is named in the report: what only it holds
+// wasn't seen.
+func TestMissingRelay(t *testing.T) {
+	good, bad := relaytest.Start(t), relaytest.Start(t)
+	bad.Deny("blocked: no")
+	src := revocation.RelaySource{URLs: []string{good.URL, bad.URL}}
+	rep, err := Check(context.Background(), src, []string{strings.Repeat("ab", 32), strings.Repeat("cd", 32)}, time.Now())
+	if err != nil || len(rep.Missing) != 1 || rep.Missing[0] != bad.URL {
+		t.Fatalf("%v %q", err, rep.Missing)
 	}
 }

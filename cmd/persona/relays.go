@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
@@ -232,4 +233,12 @@ func syncRead(ctx context.Context, url string, keys []string) ([]*nostr.Event, e
 		}
 	}
 	return out, nil
+}
+
+// noAnswer says which relays didn't answer: what was printed can lack
+// what only they hold.
+func (a *app) noAnswer(missing []string) {
+	if len(missing) > 0 {
+		fmt.Fprintf(a.stderr, "  no answer from %s: something only kept there may be missing here\n", strings.Join(missing, ", "))
+	}
 }

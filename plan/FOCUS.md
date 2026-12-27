@@ -5,10 +5,10 @@
 
 ---
 
-## State (2026-12-26)
+## State (2026-12-27)
 
-- **Released: v0.1.12** (published through hearth-cinderapps, live on
-  solemn.network). Releases are tag-only: a `RELEASES.md` section, the
+- **Tagged: v0.1.21**; v0.1.20 is the last one published.
+  Releases are tag-only: a `RELEASES.md` section, the
   README version, commit, `git tag -a`; the user pushes and
   hearth-cinderapps builds, signs and publishes (README, "Cutting a
   release").
@@ -16,8 +16,8 @@
   nostr.data.haus, relay.nostr.wirednet.jp), `PERSONA_RELAYS`,
   `persona relays` and `persona relays sync`. History (140 events) was
   copied off nos.lol through a bh2 tunnel on 2026-12-23.
-- **nos.lol still blocks this machine's IP** (since 2026-12-22; cause
-  not proven, hearth-cinderapps' finish loop the main suspect; superplan
+- **nos.lol answers this machine again** (2026-12-27; it blocked the IP
+  from 2026-12-22; cause not proven, hearth-cinderapps' finish loop the main suspect; superplan
   inbox I053). persona no longer depends on it.
 - **v0.1.13 tagged and pushed 2026-12-24:**
   `persona ots upgrade` says when it fails ([[A024]]); switching keys in
@@ -35,8 +35,11 @@
    is in its v0.3.22. persona's is built, released and tried on two computers
    ([[A028]], v0.1.18 to v0.1.20). `cinderapps` is moved (2026-12-27). Next: the user moves `main`
    into notevault; build keys stay where builds run.
-   notevault's I006 asks it for plain words in the signing prompt, I007
-   for keys in PIN folders.
+   notevault v0.3.24 has plain words in its prompt and offers keys in PIN
+   folders (I006, I007).
+   **[[A029]]** (2026-12-27): one connection per relay, and unanswered
+   queries said as such. Tagged v0.1.21; open: a day of use
+   with no "refuses queries" in the log, then `persona relays sync`.
    **[[D006]]** is built and released (v0.1.14 to v0.1.17) and works
    between two computers since v0.1.17. It stays, off by default; no new
    features. rbserver1 hasn't confirmed any records.

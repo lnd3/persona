@@ -2,6 +2,25 @@
 
 Newest first. Each release is installed and updated through hearth.
 
+## v0.1.21 — 2026-12-27
+
+- Fixed: grants could show "not accepted" when a relay had refused to
+  answer or didn't answer in time. They now say "couldn't check", and
+  the app and the command line name the relays that didn't answer.
+  `persona watch` and the check in the app do the same.
+- Fixed: persona opened many connections to a relay at once, so some
+  relays refused it. It now keeps one per relay, asks at most four
+  things at a time, and leaves a relay that refuses alone for a minute.
+- Fixed: something you published could be reported as sent when the
+  connection dropped before the relay confirmed it. persona now sends
+  it again, and says so if that fails too.
+- Fixed: a relay hanging up at the wrong moment could crash the app.
+- New: the app confirms when a key arrives from notevault, and when an
+  identity has been moved there.
+- New: keys in a notevault folder with a PIN work here. notevault asks
+  for the folder's PIN each time. Needs notevault v0.3.24 or later on
+  each computer; older versions don't offer those keys.
+
 ## v0.1.20 — 2026-12-27
 
 - New since v0.1.18: when an identity kept in notevault signs something

@@ -334,6 +334,7 @@ func (a *app) grantList(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
+	ctx, missing := relays.Track(ctx)
 	list, err := grant.List(ctx, a.resolver(&c, "", true).Source, me, time.Now())
 	if err != nil {
 		return err
@@ -355,5 +356,6 @@ func (a *app) grantList(args []string) error {
 	if len(list) == 0 {
 		fmt.Fprintln(a.stdout, "No grants found on", strings.Join(c.relayList(), ", "))
 	}
+	a.noAnswer(missing.Relays())
 	return tw.Flush()
 }

@@ -266,9 +266,9 @@ that computer. (`persona signer keep LABEL`.)
 **Good to know:**
 - **Back up the vault first.** After the last step the key is only
   there, and in the copies you made.
-- **Not in a folder with its own PIN.** notevault offers apps nothing
-  from such folders, also while the folder is open. If you move an
-  offered key into one, persona can't sign with it until you move it out.
+- **In a folder with its own PIN,** notevault asks for that PIN at every
+  signature. That needs notevault v0.3.24 or later; an older one doesn't
+  offer such keys. A PIN folder inside another one isn't offered.
 - Names stay per computer. If the name is taken, the key gets
   "-notevault" added; your first key's name, "main", is never reused.
 - Locking persona doesn't lock notevault, nor the other way round.

@@ -4,8 +4,6 @@ import (
 	"context"
 	"slices"
 	"time"
-
-	"github.com/nbd-wtf/go-nostr"
 )
 
 // Node is one grant in a key's tree. Next are the grants beyond it: in
@@ -38,7 +36,7 @@ func (n Node) Onward() bool {
 // below it (what it handed on), each up to MaxDepth grants away. Like
 // List it describes what the relays have; Check judges.
 func Tree(ctx context.Context, src ListSource, me string, now time.Time) (up, down []Node, err error) {
-	w := &walker{src: src, now: now, authored: map[string][]*nostr.Event{}, about: map[string][]*nostr.Event{}}
+	w := &walker{src: Once(src), now: now}
 	if down, err = w.down(ctx, me, []string{me}, 1); err != nil {
 		return nil, nil, err
 	}
@@ -51,39 +49,13 @@ func Tree(ctx context.Context, src ListSource, me string, now time.Time) (up, do
 // Held finds only the grants above me: the half of Tree a key's place
 // among your keys needs.
 func Held(ctx context.Context, src ListSource, me string, now time.Time) ([]Node, error) {
-	w := &walker{src: src, now: now, authored: map[string][]*nostr.Event{}, about: map[string][]*nostr.Event{}}
+	w := &walker{src: Once(src), now: now}
 	return w.up(ctx, me, []string{me}, 1)
 }
 
 type walker struct {
-	src      ListSource
-	now      time.Time
-	authored map[string][]*nostr.Event
-	about    map[string][]*nostr.Event
-}
-
-func (w *walker) by(ctx context.Context, k string) ([]*nostr.Event, error) {
-	if evs, ok := w.authored[k]; ok {
-		return evs, nil
-	}
-	evs, err := w.src.Authored(ctx, k)
-	if err != nil {
-		return nil, err
-	}
-	w.authored[k] = evs
-	return evs, nil
-}
-
-func (w *walker) of(ctx context.Context, k string) ([]*nostr.Event, error) {
-	if evs, ok := w.about[k]; ok {
-		return evs, nil
-	}
-	evs, err := w.src.About(ctx, k)
-	if err != nil {
-		return nil, err
-	}
-	w.about[k] = evs
-	return evs, nil
+	src ListSource
+	now time.Time
 }
 
 // state fills in acceptance (the grantee's) and withdrawals (by any of
@@ -91,7 +63,7 @@ func (w *walker) of(ctx context.Context, k string) ([]*nostr.Event, error) {
 func (w *walker) state(ctx context.Context, n *Node) error {
 	_, until := n.Value.Window()
 	n.Expired = w.now.After(until)
-	gee, err := w.by(ctx, n.Grantee)
+	gee, err := w.src.Authored(ctx, n.Grantee)
 	if err != nil {
 		return err
 	}
@@ -101,7 +73,7 @@ func (w *walker) state(ctx context.Context, n *Node) error {
 		}
 	}
 	for _, k := range n.Withdrawers {
-		evs, err := w.by(ctx, k)
+		evs, err := w.src.Authored(ctx, k)
 		if err != nil {
 			return err
 		}
@@ -127,10 +99,17 @@ func (w *walker) state(ctx context.Context, n *Node) error {
 // down lists the grants key gave; path is the keys from the tree's
 // root down to key (to stop cycles and know who's above).
 func (w *walker) down(ctx context.Context, key string, path []string, depth int) ([]Node, error) {
-	evs, err := w.by(ctx, key)
+	evs, err := w.src.Authored(ctx, key)
 	if err != nil {
 		return nil, err
 	}
+	var gees []string
+	for _, e := range evs {
+		if g, err := ParseGrant(e); err == nil && g.Grantor == key {
+			gees = append(gees, g.Grantee)
+		}
+	}
+	Ahead(ctx, w.src, gees)
 	var out []Node
 	seen := map[string]bool{}
 	for _, e := range evs {
@@ -157,7 +136,7 @@ func (w *walker) down(ctx context.Context, key string, path []string, depth int)
 // up lists the grants key holds; path is the keys from the tree's root
 // up to key.
 func (w *walker) up(ctx context.Context, key string, path []string, depth int) ([]Node, error) {
-	evs, err := w.of(ctx, key)
+	evs, err := w.src.About(ctx, key)
 	if err != nil {
 		return nil, err
 	}

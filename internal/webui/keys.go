@@ -23,6 +23,7 @@ import (
 	"github.com/lnd3/persona/internal/keyring"
 	"github.com/lnd3/persona/internal/keystore"
 	"github.com/lnd3/persona/internal/ots"
+	"github.com/lnd3/persona/internal/relays"
 	"github.com/lnd3/persona/internal/signer"
 	"github.com/lnd3/persona/internal/watch"
 )
@@ -216,7 +217,7 @@ func (s *Server) state() stateResp {
 		}
 	}
 	if rep := s.report; rep != nil {
-		v := &reportView{Checked: rep.Checked.UTC().Format(time.RFC3339), Alerts: rep.Alerts(), Findings: []findingView{}}
+		v := &reportView{Checked: rep.Checked.UTC().Format(time.RFC3339), Alerts: rep.Alerts(), Findings: []findingView{}, Missing: rep.Missing}
 		for _, f := range rep.Findings {
 			device, via := s.shared.Said(f.EventID)
 			v.Findings = append(v.Findings, findingView{Key: npub(f.Key), ClaimType: f.ClaimType,
@@ -704,13 +705,14 @@ func (s *Server) handleGrants(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.Timeout)
 	defer cancel()
+	ctx, missing := relays.Track(ctx)
 	up, down, err := grant.Tree(ctx, s.cfg.Events, me, s.cfg.Now())
 	if err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	labels := s.labels()
-	writeJSON(w, http.StatusOK, map[string]any{"npub": npub(me), "up": s.grantViews(up, me, labels), "down": s.grantViews(down, me, labels)})
+	writeJSON(w, http.StatusOK, map[string]any{"npub": npub(me), "up": s.grantViews(up, me, labels), "down": s.grantViews(down, me, labels), "missing": missing.Relays()})
 }
 
 // handleGrant gives a grant from the acting key. A grantee that's a
@@ -984,11 +986,19 @@ func (s *Server) handleGrantSince(w http.ResponseWriter, r *http.Request) {
 // quietly that hands your authority on, so it's worth an alert.
 func (s *Server) checkForeign(ctx context.Context) ([]foreignView, error) {
 	var out []foreignView
+	src := grant.Once(s.cfg.Events)
+	var pks []string
+	for _, e := range s.entries() {
+		if e.PubKey != "" {
+			pks = append(pks, e.PubKey)
+		}
+	}
+	grant.Ahead(ctx, src, pks)
 	for _, e := range s.entries() {
 		if e.PubKey == "" {
 			continue
 		}
-		evs, err := s.cfg.Events.Authored(ctx, e.PubKey)
+		evs, err := src.Authored(ctx, e.PubKey)
 		if err != nil {
 			return nil, err
 		}

@@ -493,6 +493,7 @@ func (a *app) watchKeys(c *common, watched []string, esplora string, timeout tim
 		}
 	}
 	a.printElsewhere(ctx, c, esplora, watched)
+	a.noAnswer(rep.Missing)
 	alerts := rep.Alerts()
 	if alerts == 0 {
 		fmt.Fprintf(a.stdout, "no unexpected revocation claims about your %d key(s)\n", len(watched))

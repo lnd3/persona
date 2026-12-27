@@ -463,6 +463,8 @@ func readJSON(r *http.Request, v any) error {
 }
 
 type reportView struct {
+	// Missing are the relays that did not answer everything.
+	Missing  []string      `json:"missing,omitempty"`
 	Checked  string        `json:"checked"`
 	Alerts   int           `json:"alerts"`
 	Findings []findingView `json:"findings"`
@@ -619,7 +621,7 @@ func (s *Server) Check(ctx context.Context) {
 	}
 	var rep watch.Report
 	if err == nil {
-		c, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+		c, cancel := context.WithTimeout(ctx, 2*s.cfg.Timeout)
 		rep, err = watch.CheckAlso(c, s.cfg.Source, keys, s.loadShared().Watched(), s.cfg.Now())
 		cancel()
 	}
@@ -642,6 +644,7 @@ func (s *Server) Check(ctx context.Context) {
 	}
 
 	c, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	c, missing := relays.Track(c)
 	foreign, err := s.checkForeign(c)
 	cancel()
 	if err != nil {
@@ -655,6 +658,9 @@ func (s *Server) Check(ctx context.Context) {
 		}
 	}
 	s.foreign = foreign
+	also := rep // the one shown may be read right now
+	also.Missing = slices.Compact(slices.Sorted(slices.Values(append(missing.Relays(), rep.Missing...))))
+	s.report = &also
 	// Only a grant not reported before is news: answering one must not
 	// announce the rest again.
 	freshF := slices.ContainsFunc(fids, func(id string) bool { return !slices.Contains(s.foreignN, id) })

@@ -19,11 +19,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/nbd-wtf/go-nostr"
 
 	"github.com/lnd3/persona/internal/attestation"
+	"github.com/lnd3/persona/internal/relays"
 	"github.com/lnd3/persona/internal/revocation"
 )
 
@@ -44,6 +46,9 @@ type Report struct {
 	Checked  time.Time `json:"checked"`
 	Keys     []string  `json:"keys"`
 	Findings []Finding `json:"findings"`
+	// Missing are the relays that didn't answer everything: a claim only
+	// they hold isn't in Findings.
+	Missing []string `json:"missing,omitempty"`
 }
 
 // Alerts counts the findings that aren't yours.
@@ -96,8 +101,18 @@ func CheckAlso(ctx context.Context, src Source, keys, also []string, now time.Ti
 			rep.Keys = append(slices.Clip(rep.Keys), k)
 		}
 	}
-	for _, k := range rep.Keys {
-		about, err := src.About(ctx, k)
+	ctx, missing := relays.Track(ctx)
+	abouts := make([][]*nostr.Event, len(rep.Keys))
+	errs := make([]error, len(rep.Keys))
+	var wg sync.WaitGroup
+	for i, k := range rep.Keys { // side by side: many keys, one deadline
+		wg.Add(1)
+		go func() { defer wg.Done(); abouts[i], errs[i] = src.About(ctx, k) }()
+	}
+	wg.Wait()
+	rep.Missing = missing.Relays()
+	for i, k := range rep.Keys {
+		about, err := abouts[i], errs[i]
 		if err != nil {
 			return rep, err
 		}

@@ -1,6 +1,6 @@
 # persona Plan Index
 
-*Last updated: 2026-12-27 07:39:54 UTC*
+*Last updated: 2026-12-27 17:37:23 UTC*
 
 Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRED` · `CANCELLED`
 
@@ -68,6 +68,7 @@ Status: `IDEA` · `PLANNING` · `IN_PROGRESS` · `BLOCKED` · `DONE` · `DEFERRE
 | [A026](actions/A026-own-devices-share-through-cindertunnel.md) | Own devices share records through cindertunnel (D006 stage 2) | DONE | D006 | TBD |
 | [A027](actions/A027-ask-another-device-for-a-grant.md) | A new device's own key and grant in one step (D006 stage 3) | DONE | D006 | TBD |
 | [A028](actions/A028-keys-in-a-local-signer.md) | Sign with keys kept in a local signer, notevault first (D007 stages 2 and 3) | DONE | D007 | TBD |
+| [A029](actions/A029-relays-one-connection-and-honest-answers.md) | One connection per relay, and an unanswered query is never "nothing found" | IN_PROGRESS | D005 | TBD |
 
 ---
 

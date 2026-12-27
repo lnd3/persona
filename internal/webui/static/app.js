@@ -112,7 +112,7 @@ function signerNote(k) {
     stopped: "Start notevault to sign as " + k.label + ".",
     denied: "notevault doesn't allow persona any more. Connect it again to sign as " + k.label + ".",
     off: "This key is in notevault. Connect it to sign as " + k.label + ".",
-    gone: "notevault doesn't offer this key any more. Turn on \"Apps may ask to sign with this key\" for it there, move it out of any folder with its own PIN, or take it off the list here.",
+    gone: "notevault doesn't offer this key any more. Turn on \"Apps may ask to sign with this key\" for it there, or take it off the list here.",
   }[k.signer] || "";
 }
 
@@ -140,10 +140,16 @@ const keyName = (label, npub) => label || deviceNames[npub] || short(npub);
 // chip shows a grant's state the way the tree and the tables both do.
 // A grant from /api/grants says "accepted"; one from /api/tree says
 // "active", which is accepted and neither withdrawn nor expired.
-function grantChip(g) {
+// missing: relays that didn't answer, so an acceptance may not be seen.
+function grantChip(g, missing) {
   if (g.withdrawn) return span("withdrawn", "chip mute");
   if (g.expired) return span("expired", "chip mute");
-  if (!(g.accepted ?? g.active)) return span("not accepted", "chip warn");
+  if (!(g.accepted ?? g.active)) {
+    if (!missing || !missing.length) return span("not accepted", "chip warn");
+    const chip = span("couldn't check", "chip warn");
+    chip.title = "No acceptance found, but not every relay answered: " + missing.join(", ");
+    return chip;
+  }
   if (g.stamping) return span("pending", "chip warn");
   return span("active", "chip ok");
 }
@@ -152,6 +158,7 @@ function grantChip(g) {
 
 let state = null;   // /api/state
 let held = null;    // /api/tree: label -> grants that key holds
+let treeMissing = []; // relays that didn't answer it all
 let lastActing = null;
 
 function alertsFor(k) {
@@ -259,7 +266,8 @@ function renderWatch(st) {
     box.className = "box quiet-box";
     box.textContent = st.watched.length ? "Watch: not checked yet." : "Watch: unlock once so persona knows which keys to watch.";
   } else {
-    box.textContent = "Watch: no claims about this key that you didn't make. Checked " + ago(st.report.checked) + ".";
+    box.textContent = "Watch: no claims about this key that you didn't make. Checked " + ago(st.report.checked) + "." +
+      (st.report.missing ? " " + noAnswer(st.report.missing) : "");
   }
 
   let status;
@@ -268,6 +276,7 @@ function renderWatch(st) {
   else if (!st.report) status = st.watched.length ? "Not checked yet." : "Unlock once so persona knows which keys to watch.";
   else status = "Checked " + ago(st.report.checked) + " for " + st.watched.length + " key(s); " +
     (st.report.alerts ? st.report.alerts + " alert(s)." : "nothing unexpected.") +
+    (st.report.missing ? " " + noAnswer(st.report.missing) : "") +
     " Checks every " + st.watch_every_minutes + " min while persona runs.";
   $("watch-status").textContent = status;
   const findings = st.report ? st.report.findings : [];
@@ -329,14 +338,34 @@ async function refreshTree() {
   if (!state || !state.exists) return;
   try {
     const d = await api("/api/tree");
+    keepKnown(held, d);
     held = d.held;
-    $("tree-note").hidden = !d.failed.length;
-    $("tree-note").textContent = d.failed.length ? "Couldn't reach the relays for " + d.failed.join(", ") + "." : "";
+    treeMissing = d.missing;
+    $("tree-note").hidden = !d.failed.length && !d.missing.length;
+    $("tree-note").textContent = (d.failed.length ? "Couldn't reach the relays for " + d.failed.join(", ") + ". " : "") + noAnswer(d.missing);
   } catch (e) {
     $("tree-note").hidden = false;
     $("tree-note").textContent = "Couldn't reach the relays: " + e.message;
   }
   renderTree();
+}
+
+function noAnswer(missing) {
+  return missing && missing.length ? "No answer from " + missing.join(", ") + ": something only kept there may be missing here." : "";
+}
+
+// keepKnown keeps what was seen before when this answer is incomplete, so
+// a relay that's away doesn't move a key out from under its grantor.
+function keepKnown(old, d) {
+  if (!old || (!d.missing.length && !d.failed.length)) return;
+  for (const k of Object.keys(old)) {
+    if (!d.held[k]) { if (d.failed.includes(k)) d.held[k] = old[k]; continue; }
+    for (const g of old[k]) {
+      const i = d.held[k].findIndex((n) => n.id === g.id);
+      if (i < 0) d.held[k].push(g);
+      else if (g.active && !d.held[k][i].active && !d.held[k][i].withdrawn && !d.held[k][i].expired) d.held[k][i] = g;
+    }
+  }
 }
 
 // Where each key sits comes only from the grants it holds (nothing
@@ -412,7 +441,7 @@ function subtree(k, children, seen, depth) {
     if (g.from_label) continue;
     const item = li();
     const row = el("div", null, "node held");
-    row.append(span("holds from " + keyName(null, g.from) + ": " + (g.label || g.capabilities.join(", ") || "nothing left")), grantChip(g));
+    row.append(span("holds from " + keyName(null, g.from) + ": " + (g.label || g.capabilities.join(", ") || "nothing left")), grantChip(g, treeMissing));
     item.append(row);
     ul.append(item);
   }
@@ -432,7 +461,7 @@ function nodeRow(k, g, also) {
     if (!g.expired && left >= 0) meta += ", " + left + " days";
   }
   row.append(span(meta, "meta"));
-  if (g) row.append(grantChip(g));
+  if (g) row.append(grantChip(g, treeMissing));
   if (also && also.length) {
     const chip = span("also acts for " + also.map((p) => p.label).join(", "), "chip mute");
     chip.title = also.map((p) => p.label + ": " + (p.grant.label || p.grant.capabilities.join(", "))).join("\n");
@@ -494,6 +523,8 @@ function renderGrants() {
   walk(grantData.down, null);
   fill($("grant-rows"), rows);
   $("grant-none").hidden = rows.length > 0;
+  $("grant-missing").textContent = noAnswer(grantData.missing);
+  $("grant-missing").hidden = !$("grant-missing").textContent;
   document.querySelector("#grants .scroll").hidden = rows.length === 0;
   $("grant-none").textContent = "None yet. Make a key under it, or give a grant to a key elsewhere.";
   fill($("grant-up"), grantData.up.length ? grantData.up.map((g) => heldItem(g)) : [li("None. It speaks only for itself.", "muted")]);
@@ -525,7 +556,7 @@ function grantRow(g, parent) {
   const left = daysLeft(g.not_after);
   win.append(bar, span("until " + g.not_after.slice(0, 10) + (left >= 0 ? " · " + left + " days left" : ""), "sub"));
   const st = el("td");
-  st.append(grantChip(g));
+  st.append(grantChip(g, grantData.missing));
   if (g.stamping && !g.withdrawn && !g.expired) st.append(span("timestamp confirms in a few hours", "sub"));
   const acts = el("td", null, "actions");
   if (g.can_withdraw) {
@@ -552,7 +583,7 @@ function heldItem(g) {
   const item = li();
   const from = keyName(g.from_label, g.from), to = keyName(g.to_label, g.to);
   const head = el("div", null, "row");
-  head.append(el("strong", from + " → " + to), grantChip(g));
+  head.append(el("strong", from + " → " + to), grantChip(g, grantData.missing));
   const meta = el("div", (g.label ? "“" + g.label + "” · " : "") + "until " + g.not_after.slice(0, 10), "muted small");
   const caps = el("ul", null, "caps");
   fill(caps, g.capabilities.map((c, i) => g.partly[i] ? li("withdrawn: " + c, "muted") : li("may: " + c)));
@@ -1550,7 +1581,7 @@ function renderSigner(st) {
   const mine = s.keys.some((k) => k.label === st.acting && k.here);
   $("keep-go").disabled = !mine || !st.unlocked;
   $("keep-seen").textContent = mine ? (st.unlocked ? "notevault offers it." : "notevault offers it. Unlock " + st.acting + " here first, so the two can be compared.")
-    : s.state === "ok" ? "notevault doesn't offer it yet. It offers no key in a folder with its own PIN." : "Connect notevault first (⋮, \"Keys in notevault\").";
+    : s.state === "ok" ? "notevault doesn't offer it yet." : "Connect notevault first (⋮, \"Keys in notevault\").";
   $("keep-seen").className = mine ? "ok" : "muted";
   // Keys that just came have a place in the tree, and grants.
   if (!before || !st.keys.some((k) => !before.includes(k.npub))) return;

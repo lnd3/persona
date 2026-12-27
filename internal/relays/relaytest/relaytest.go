@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/nbd-wtf/go-nostr"
@@ -25,6 +26,37 @@ type Relay struct {
 	evs      []*nostr.Event
 	srv      *httptest.Server
 	Accepted int // EVENTs stored
+
+	deny        string
+	delay       time.Duration
+	conns, open int // connections made; queries being answered
+	most        int // the most queries at once
+	asked       int
+}
+
+// Ways a relay leaves a query unanswered, for Deny. Any other text is
+// the reason in a CLOSED.
+const (
+	Silence  = "(silence)"
+	HangUp   = "(hang up)"
+	Shout    = "(notice)" // a NOTICE "blocked: …" and nothing more
+	HangUpOK = "(hang up on events)"
+)
+
+// Deny makes the relay leave every query unanswered in the way given;
+// "" answers again. HangUpOK instead takes an EVENT and hangs up before
+// saying OK, once.
+func (r *Relay) Deny(how string) { r.mu.Lock(); r.deny = how; r.mu.Unlock() }
+
+// Delay makes every query take d.
+func (r *Relay) Delay(d time.Duration) { r.mu.Lock(); r.delay = d; r.mu.Unlock() }
+
+// Counts are the connections made, the queries asked and the most of
+// them open at once on one connection.
+func (r *Relay) Counts() (conns, asked, most int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.conns, r.asked, r.most
 }
 
 // Start runs a relay until the test ends.
@@ -69,6 +101,9 @@ func (r *Relay) serve(w http.ResponseWriter, req *http.Request) {
 	}
 	defer c.CloseNow()
 	ctx := req.Context()
+	r.mu.Lock()
+	r.conns++
+	r.mu.Unlock()
 	send := func(v ...any) { b, _ := json.Marshal(v); _ = c.Write(ctx, websocket.MessageText, b) }
 	for {
 		_, msg, err := c.Read(ctx)
@@ -97,28 +132,63 @@ func (r *Relay) serve(w http.ResponseWriter, req *http.Request) {
 				r.Accepted++
 				r.mu.Unlock()
 			}
+			r.mu.Lock()
+			hang := r.deny == HangUpOK
+			if hang {
+				r.deny = ""
+			}
+			r.mu.Unlock()
+			if hang {
+				return
+			}
 			send("OK", e.ID, true, "")
 		case "REQ":
 			var sub string
 			_ = json.Unmarshal(arr[1], &sub)
-			for _, raw := range arr[2:] {
-				var f nostr.Filter
-				if json.Unmarshal(raw, &f) != nil {
-					continue
-				}
-				r.mu.Lock()
-				var out []*nostr.Event
-				for _, e := range r.evs {
-					if f.Matches(e) {
-						out = append(out, e)
+			r.mu.Lock()
+			deny, delay := r.deny, r.delay
+			r.asked++
+			r.open++
+			r.most = max(r.most, r.open)
+			r.mu.Unlock()
+			answer := func() {
+				for _, raw := range arr[2:] {
+					var f nostr.Filter
+					if json.Unmarshal(raw, &f) != nil {
+						continue
+					}
+					r.mu.Lock()
+					var out []*nostr.Event
+					for _, e := range r.evs {
+						if f.Matches(e) {
+							out = append(out, e)
+						}
+					}
+					r.mu.Unlock()
+					for _, e := range out {
+						send("EVENT", sub, e)
 					}
 				}
+				r.mu.Lock()
+				r.open--
 				r.mu.Unlock()
-				for _, e := range out {
-					send("EVENT", sub, e)
-				}
+				send("EOSE", sub)
 			}
-			send("EOSE", sub)
+			switch deny {
+			case "", HangUpOK:
+				if delay == 0 {
+					answer()
+					continue
+				}
+				go func() { time.Sleep(delay); answer() }()
+			case Silence:
+			case HangUp:
+				return
+			case Shout:
+				send("NOTICE", "blocked: Blocked by repeated reconnects (60/60 in 60s)")
+			default:
+				send("CLOSED", sub, deny)
+			}
 		}
 	}
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/lnd3/persona/internal/grant"
 	"github.com/lnd3/persona/internal/ots"
+	"github.com/lnd3/persona/internal/relays"
 )
 
 // stamping reports whether one of your keys is still waiting for id's
@@ -46,10 +47,14 @@ type heldView struct {
 
 // handleTree returns, for each key here whose public key is known, the
 // grants it holds directly. Keys are looked up side by side; a key whose
-// lookup failed is listed in "failed" and has no entry.
+// lookup failed is listed in "failed" and has no entry. "missing" are the
+// relays that didn't answer everything: what only they hold isn't here,
+// so a grant not accepted may be one whose acceptance wasn't seen.
 func (s *Server) handleTree(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.Timeout)
 	defer cancel()
+	ctx, missing := relays.Track(ctx)
+	src := grant.Once(s.cfg.Events) // most keys share a grantor
 	labels := s.labels()
 	now := s.cfg.Now()
 	held := map[string][]heldView{}
@@ -60,7 +65,7 @@ func (s *Server) handleTree(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			ns, err := grant.Held(ctx, s.cfg.Events, pk, now)
+			ns, err := grant.Held(ctx, src, pk, now)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -75,7 +80,7 @@ func (s *Server) handleTree(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	wg.Wait()
-	writeJSON(w, http.StatusOK, map[string]any{"held": held, "failed": failed})
+	writeJSON(w, http.StatusOK, map[string]any{"held": held, "failed": failed, "missing": missing.Relays()})
 }
 
 func (s *Server) heldView(n grant.Node, labels map[string]string) heldView {

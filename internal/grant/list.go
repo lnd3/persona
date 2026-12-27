@@ -53,6 +53,7 @@ type Listed struct {
 
 // List finds the grants me gave and holds.
 func List(ctx context.Context, src ListSource, me string, now time.Time) ([]Listed, error) {
+	src = Once(src)
 	mine, err := src.Authored(ctx, me)
 	if err != nil {
 		return nil, err
@@ -63,6 +64,7 @@ func List(ctx context.Context, src ListSource, me string, now time.Time) ([]List
 	}
 	var out []Listed
 	seen := map[string]bool{}
+	var gees []string
 	others := map[string][]*nostr.Event{} // grantees' own claims, for their acceptances and withdrawals
 	for _, e := range append(append([]*nostr.Event{}, mine...), about...) {
 		g, err := ParseGrant(e)
@@ -73,12 +75,15 @@ func List(ctx context.Context, src ListSource, me string, now time.Time) ([]List
 		out = append(out, Listed{Grant: g, Gave: g.Grantor == me})
 		if g.Grantor == me {
 			if _, ok := others[g.Grantee]; !ok {
-				if evs, err := src.Authored(ctx, g.Grantee); err == nil {
-					others[g.Grantee] = evs
-				} else {
-					others[g.Grantee] = nil
-				}
+				others[g.Grantee] = nil
+				gees = append(gees, g.Grantee)
 			}
+		}
+	}
+	Ahead(ctx, src, gees)
+	for _, k := range gees {
+		if others[k], err = src.Authored(ctx, k); err != nil {
+			return nil, err // without it "not accepted" would be a guess
 		}
 	}
 	for i := range out {

@@ -22,6 +22,7 @@ import (
 	"github.com/lnd3/persona/internal/identity"
 	"github.com/lnd3/persona/internal/keyring"
 	"github.com/lnd3/persona/internal/keystore"
+	"github.com/lnd3/persona/internal/relays"
 	"github.com/lnd3/persona/internal/signer"
 )
 
@@ -159,6 +160,9 @@ func (a *app) place(ctx context.Context, c *common, all []keyring.Entry) placeme
 	if src == nil {
 		src = a.resolver(c, "", true).Source
 	}
+	src = grant.Once(src)
+	ctx, missing := relays.Track(ctx)
+	defer func() { a.noAnswer(missing.Relays()) }()
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for pk, label := range labels {

@@ -2,6 +2,7 @@ package grant
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -459,4 +460,43 @@ func TestRevokedSince(t *testing.T) {
 
 func claimTag(t *testing.T, signer identity.Persona, root, tag string) (*nostr.Event, error) {
 	return attestation.New(signer, root, releaseType, `{"app":"persona","tag":"`+tag+`"}`, "release")
+}
+
+// deaf answers for every key but one.
+type deaf struct {
+	ListSource
+	to string
+}
+
+func (d deaf) Authored(ctx context.Context, k string) ([]*nostr.Event, error) {
+	if k == d.to {
+		return nil, errors.New("no relay answered")
+	}
+	return d.ListSource.Authored(ctx, k)
+}
+
+func (w *world) About(_ context.Context, k string) ([]*nostr.Event, error) {
+	var out []*nostr.Event
+	for _, evs := range w.events {
+		for _, e := range evs {
+			if e.Tags.Find("p") != nil && e.Tags.Find("p").Value() == k {
+				out = append(out, e)
+			}
+		}
+	}
+	return out, nil
+}
+
+// Not being able to ask for a grantee's acceptance is an error, not "not
+// accepted".
+func TestListCantAskGrantee(t *testing.T) {
+	w, g, e := newWorld(t), key(t), key(t)
+	from, until := window(30)
+	w.grantAccepted(g, e, Value{Capabilities: []Capability{release("x")}, NotBefore: from, NotAfter: until})
+	if l, err := List(context.Background(), w, g.PublicKey, time.Now()); err != nil || len(l) != 1 || !l[0].Accepted {
+		t.Fatalf("%v %+v", err, l)
+	}
+	if l, err := List(context.Background(), deaf{w, e.PublicKey}, g.PublicKey, time.Now()); err == nil {
+		t.Fatalf("guessed: %+v", l)
+	}
 }

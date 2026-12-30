@@ -64,3 +64,12 @@ Also done with it: the "not in a folder with a PIN" texts are gone, since
 notevault v0.3.24 offers such keys ([[A028]]; tried against it in a
 browser: a wrong PIN, then the right one); a test holds the JSON that
 hearth reads from `persona grant check`; lplan is at 0c12b70.
+
+2026-12-27 — Published; running on the user's main computer since 17:48.
+Grants show accepted, no refusals in the log by 18:23. After the user's
+`relays sync`, nos.lol still lacks four events (the tradeflow-builds grant,
+its acceptance, and two more, probably their Bitcoin proofs); the other
+three relays lack nothing. The sync had run in WSL,
+whose keyring lacks `cinderapps` and `tradeflow-builds`: its 26 copies
+were kept. The user's sync on
+Windows then copied the last four.
